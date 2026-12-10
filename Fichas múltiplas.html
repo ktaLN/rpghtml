@@ -1,0 +1,1675 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fichas para o Mestre — Fate Modificado</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* =====================================================================
+   FICHA DE PERSONAGEM — FATE CORE MODIFICADO
+   Estética: preto e branco, bordas definidas, sombras sólidas, cantos retos
+   ===================================================================== */
+:root{
+  --ink:#101010;            /* preto principal */
+  --paper:#ffffff;          /* branco papel */
+  --page:#ececec;           /* fundo da página */
+  --muted:#5f5f5f;          /* texto secundário */
+  --lock-bg:#e8e8e8;        /* fundo de bloco bloqueado por nível */
+  --lock-line:#9c9c9c;      /* borda tracejada bloqueada */
+  --lock-text:#7c7c7c;      /* texto bloqueado */
+  --shadow:4px 4px 0 var(--ink);
+  --f-head:'Oswald','Arial Narrow',Arial,sans-serif;
+  --f-body:Inter,system-ui,'Segoe UI',Roboto,Arial,sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 var(--f-body);-webkit-font-smoothing:antialiased}
+img{max-width:100%}
+button{font:inherit;color:inherit}
+h1,h2,h3{margin:0}
+[hidden]{display:none!important}
+::selection{background:var(--ink);color:#fff}
+.btn:focus-visible,.tb-btn:focus-visible,.sq:focus-visible,.photo-frame:focus-visible,.tab:focus-visible,.tab-add:focus-visible{outline:2px dashed currentColor;outline-offset:2px}
+
+/* ---------- Cabeçalho fixo (abas + barra de ferramentas) ---------- */
+#topstack{position:sticky;top:0;z-index:60}
+
+/* ---------- Abas (várias fichas abertas, estilo navegador) ---------- */
+#tabbar{display:flex;align-items:center;gap:6px;background:#000;padding:8px 10px 0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+#tabbar::-webkit-scrollbar{display:none}
+#tabList{display:flex;align-items:flex-end;gap:6px;min-width:0}
+.tab{display:flex;align-items:center;gap:8px;min-width:112px;max-width:220px;background:#262626;color:#bdbdbd;border:2px solid #000;border-bottom:0;padding:7px 9px;font:700 10.5px var(--f-body);letter-spacing:.8px;text-transform:uppercase;cursor:pointer;flex:0 0 auto}
+.tab .tname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.tab:hover{background:#333;color:#fff}
+.tab.active{background:#fff;color:var(--ink);box-shadow:inset 0 4px 0 var(--ink)}
+.tab-x{flex:0 0 auto;width:16px;height:16px;display:grid;place-items:center;border:1.5px solid currentColor;font:700 13px/1 var(--f-body);opacity:.75;cursor:pointer}
+.tab-x:hover{background:var(--ink);color:#fff;border-color:#fff;opacity:1}
+.tab-add{flex:0 0 auto;width:30px;height:30px;display:grid;place-items:center;background:transparent;color:#fff;border:2px solid #fff;font:800 18px/1 var(--f-body);cursor:pointer;padding:0;margin-bottom:0}
+.tab-add:hover{background:#fff;color:var(--ink)}
+
+/* ---------- Barra superior (modo + arquivos) ---------- */
+#toolbar{position:relative;z-index:1;background:var(--ink);color:#fff;padding:12px 18px;display:flex;flex-wrap:wrap;align-items:center;gap:10px;border-bottom:3px solid #000}
+.brand{display:flex;flex-direction:column;line-height:1.05;margin-right:8px}
+.brand .logo{font:700 22px/1 var(--f-head);letter-spacing:3px}
+.brand .sub{font:600 9.5px var(--f-body);letter-spacing:1.6px;text-transform:uppercase;color:#cfcfcf;margin-top:3px}
+.tb-sep{width:2px;height:24px;background:#3d3d3d;margin:0 4px;flex:0 0 auto}
+.tb-btn{display:inline-flex;align-items:center;gap:7px;background:transparent;border:2px solid #fff;color:#fff;padding:8px 12px;font:700 10.5px var(--f-body);letter-spacing:.9px;text-transform:uppercase;cursor:pointer;transition:background .12s,color .12s}
+.tb-btn svg{width:13px;height:13px;flex:0 0 auto}
+.tb-btn:hover{background:#fff;color:var(--ink)}
+.tb-btn.primary{background:#fff;color:var(--ink);border-color:#fff;padding:8px 14px;font-size:11px}
+.tb-btn.primary:hover{background:#e2e2e2;border-color:#e2e2e2}
+body.view-mode .tb-btn.primary{background:transparent;color:#fff;border-style:dashed}
+body.view-mode .tb-btn.primary:hover{background:#fff;color:var(--ink);border-style:solid}
+.file-ops{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto;align-items:center}
+
+/* ---------- Estrutura geral ---------- */
+.wrap{max-width:1020px;margin:0 auto;padding:18px 16px 70px}
+#viewBanner{border:2px dashed var(--ink);background:#fff;padding:10px 12px;font:600 12.5px/1.5 var(--f-body);margin:0 0 16px}
+#viewBanner b{text-transform:uppercase;letter-spacing:.5px}
+#storageWarn{border:2px solid #b3261e;background:#fff;color:#b3261e;padding:10px 12px;font:600 12.5px/1.5 var(--f-body);margin:0 0 16px}
+#storageWarn b{text-transform:uppercase;letter-spacing:.5px}
+#sheet{display:block}
+.panel{background:var(--paper);border:2px solid var(--ink);box-shadow:var(--shadow);margin-bottom:20px}
+.panel-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px;background:var(--ink);color:#fff;padding:9px 14px}
+.panel-h h2{font:700 15px var(--f-head);letter-spacing:2.5px;text-transform:uppercase}
+.panel-h .hint{font:500 10px var(--f-body);letter-spacing:1px;text-transform:uppercase;color:#c9c9c9;text-align:right}
+.panel-body{padding:14px}
+
+/* ---------- Campos ---------- */
+.lbl{display:block;font:700 10px var(--f-body);letter-spacing:1.6px;text-transform:uppercase;color:var(--muted);margin:0 0 5px}
+.field{display:block;width:100%;border:2px solid var(--ink);background:#fff;padding:8px 10px;font:500 14px var(--f-body);color:var(--ink);border-radius:0}
+.field::placeholder{color:#a9a9a9}
+.field:focus{outline:none;background:#fcfcfc;box-shadow:3px 3px 0 var(--ink)}
+[readonly]{background:#f1f1f1;color:#4d4d4d;cursor:default}
+[readonly]:focus{box-shadow:none;background:#f1f1f1}
+textarea.field{resize:none;overflow:hidden;line-height:21px}
+textarea.scrolling{overflow-y:auto}
+input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+
+/* ---------- Cabeçalho / identidade ---------- */
+.head-grid{display:grid;grid-template-columns:minmax(0,1fr) 208px;gap:16px;align-items:start}
+.head-grid.no-photo{grid-template-columns:1fr}
+.name-field{font-size:19px;font-weight:800;padding:10px 12px}
+.mini-row{display:flex;gap:14px;align-items:flex-end;margin:12px 0;flex-wrap:wrap}
+.mini-box{min-width:0}
+.mini-box .field.lvl{width:88px;font:700 16px var(--f-body);text-align:center;padding:7px 6px}
+.pd-line{display:flex;align-items:center;gap:8px;border:2px solid var(--ink);background:#fff;padding:5px 8px;box-shadow:3px 3px 0 var(--ink)}
+.pd-nums{display:flex;align-items:baseline;justify-content:center;gap:5px;font-family:var(--f-head);min-width:54px}
+.pd-nums b{font-size:24px;line-height:1}
+.pd-nums span{font-size:15px;color:var(--muted);font-weight:600}
+.sq{width:26px;height:26px;border:2px solid var(--ink);background:#fff;font:800 15px/1 var(--f-body);cursor:pointer;display:grid;place-items:center;padding:0}
+.sq:hover:not(:disabled){background:var(--ink);color:#fff}
+.sq:disabled{opacity:.3;cursor:default}
+
+/* ---------- Foto ---------- */
+.photo-col{min-width:0}
+.photo-frame{position:relative;aspect-ratio:1/1;border:2px solid var(--ink);background:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.photo-frame:hover{background:#f7f7f7}
+.photo-frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.photo-ph{display:flex;flex-direction:column;align-items:center;gap:7px;text-align:center;padding:10px;color:#9a9a9a}
+.photo-ph svg{opacity:.85}
+.photo-ph b{font:700 11px var(--f-body);letter-spacing:1px;text-transform:uppercase;color:#6f6f6f}
+.photo-ph small{font:500 10px var(--f-body);color:#9a9a9a}
+.photo-del{display:block;width:100%;margin-top:8px;white-space:nowrap}
+body.view-mode .photo-frame{cursor:default;pointer-events:none}
+
+/* ---------- Botões ---------- */
+.btn{border:2px solid var(--ink);background:#fff;color:var(--ink);font:700 11px var(--f-body);letter-spacing:1px;text-transform:uppercase;padding:8px 12px;cursor:pointer;box-shadow:3px 3px 0 var(--ink)}
+.btn:hover{background:var(--ink);color:#fff}
+.btn:active{transform:translate(2px,2px);box-shadow:0 0 0 var(--ink)}
+.btn.tiny{padding:5px 9px;font-size:10px;box-shadow:2px 2px 0 var(--ink)}
+
+/* ---------- Aspectos ---------- */
+.aspects-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.aspect{border:2px solid var(--ink);background:#fff;padding:10px}
+.aspect:first-child{grid-column:1/-1}
+.aspect-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.num{flex:0 0 auto;width:26px;height:26px;background:var(--ink);color:#fff;display:grid;place-items:center;font:700 12px var(--f-head)}
+.aspect-label{flex:1;min-width:0;border:0;border-bottom:2px solid var(--ink);background:transparent;font:700 13px var(--f-body);letter-spacing:.6px;text-transform:uppercase;padding:4px 2px}
+.aspect-label::placeholder{color:#b3b3b3}
+.aspect-label:focus{outline:none;background:#f6f6f6}
+.aspect-text{display:block;width:100%;border:0;background:transparent;font:500 14px/21px var(--f-body);padding:4px 2px;resize:none;overflow:hidden}
+.aspect-text:focus{outline:none;background:#f6f6f6}
+
+/* ---------- Perícias: grade 5×5 (triângulo retângulo liberado) ---------- */
+.legend{font:500 12.5px/1.55 var(--f-body);color:var(--muted);margin:0 0 14px}
+.legend b{color:var(--ink)}
+.skill-cap{display:inline-flex;align-items:baseline;gap:8px;border:2px solid var(--ink);background:#fff;box-shadow:2px 2px 0 var(--ink);padding:6px 12px;font:700 10.5px var(--f-body);letter-spacing:1.4px;text-transform:uppercase;color:var(--muted);margin:0 0 14px}
+.skill-cap b{font:700 16px/1 var(--f-head);color:var(--ink)}
+.skill-cap.over{background:var(--ink);color:#e9e9e9}
+.skill-cap.over b{color:#fff}
+.pyramid{display:flex;flex-direction:column;gap:8px}
+.skill-row{display:flex;align-items:center}
+.lvl-tag{flex:0 0 96px;display:flex;flex-direction:column;align-items:flex-end;padding-right:12px;border-right:3px solid var(--ink);margin-right:12px}
+.lvl-tag b{font:700 21px/1 var(--f-head)}
+.lvl-tag i{font:700 8.5px var(--f-body);font-style:normal;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted);margin-top:2px}
+.blocks{flex:1;display:flex;gap:8px;justify-content:center;min-width:0}
+.skill-box{flex:1 1 0;max-width:170px;min-width:0;border:2px solid var(--ink);background:#fff;padding:9px 8px;font:600 13px var(--f-body);text-align:center;border-radius:0}
+.skill-box::placeholder{color:#b5b5b5;font-weight:500}
+.skill-box:focus{outline:none;box-shadow:3px 3px 0 var(--ink)}
+.skill-box.filled{background:var(--ink);color:#fff}
+.skill-box.filled:focus{box-shadow:3px 3px 0 #6d6d6d}
+.skill-box.locked{background:var(--lock-bg);border:2px dashed var(--lock-line);color:var(--lock-text);font-style:italic;font-weight:500;cursor:not-allowed}
+.skill-box.locked::placeholder{color:#8f8f8f;font-style:italic;font-weight:600;letter-spacing:.3px}
+.skill-box.locked:focus{box-shadow:none}
+.skill-box.nosupport{cursor:not-allowed}
+
+/* ---------- Extras e Façanhas ---------- */
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px}
+.two-col .panel{margin-bottom:0}
+.ta.tall{min-height:180px;line-height:22px}
+
+/* ---------- HP e Consequências ---------- */
+.vitals-grid{display:grid;grid-template-columns:300px 1fr;gap:20px}
+.hp-box,.conseq-box{min-width:0}
+.hp-line{display:flex;align-items:center;gap:8px;margin:2px 0 14px}
+.hp-line input{width:78px;text-align:center;font:800 24px var(--f-head);padding:6px 4px}
+.hp-line .slash{font:700 26px var(--f-head);color:var(--muted)}
+.ops{display:grid;grid-template-columns:1fr;gap:10px}
+.op{border:2px dashed var(--lock-line);padding:9px;display:flex;flex-direction:column;gap:6px}
+.op label{font:700 10px var(--f-body);letter-spacing:1.4px;text-transform:uppercase;color:var(--muted)}
+.op input{width:100%;border:2px solid var(--ink);padding:6px 8px;font:600 14px var(--f-body);text-align:center;border-radius:0}
+.op input:focus{outline:none;box-shadow:2px 2px 0 var(--ink)}
+.op .btn{width:100%}
+.dmg-row{display:flex;gap:8px;align-items:stretch}
+.dmg-row input{flex:1;min-width:0}
+/* Caixinha "dano" da consequência: marca se o × dela entra na conta do dano */
+.c-apply{flex:0 0 auto;display:flex;align-items:center;gap:6px;cursor:pointer;font:700 10px var(--f-body);letter-spacing:1px;text-transform:uppercase;color:var(--muted);padding:8px 0;user-select:none;-webkit-user-select:none}
+.c-apply input{appearance:none;-webkit-appearance:none;width:18px;height:18px;margin:0;border:2px solid var(--ink);border-radius:0;background:#fff;cursor:pointer;display:grid;place-items:center;padding:0}
+.c-apply input:checked{background:var(--ink)}
+.c-apply input:checked::after{content:"✓";color:#fff;font:900 11px/1 var(--f-body)}
+.c-apply input:focus-visible{outline:none;box-shadow:2px 2px 0 var(--ink)}
+.conseq.on .tag{background:#fff;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+.dmg-preview{font:600 12px var(--f-body);color:var(--muted);text-align:center;padding-top:2px}
+.dmg-preview b{font-weight:800;color:var(--ink)}
+.dmg-preview.warn,.dmg-preview.warn b{color:#b3261e}
+.conseq{display:flex;gap:10px;align-items:flex-start;margin-bottom:10px}
+.tag{flex:0 0 auto;min-width:88px;text-align:center;background:var(--ink);color:#fff;font:700 10.5px var(--f-body);letter-spacing:1px;text-transform:uppercase;padding:7px 8px}
+.conseq textarea{flex:1;min-width:0;font:500 14px/20px var(--f-body);padding:6px 8px}
+/* Quadrado do multiplicador de dano (1.0× a 2.5×) */
+.mult{flex:0 0 auto;display:flex;align-items:center;gap:3px;border:2px solid var(--ink);background:#fff;padding:0 9px}
+.mult input{width:50px;border:0;background:transparent;font:800 15px var(--f-body);text-align:center;padding:8px 0;color:var(--ink)}
+.mult input:focus{outline:none}
+.mult i{font-style:normal;font:700 15px var(--f-head);color:#8a8a8a}
+.mult:focus-within{box-shadow:3px 3px 0 var(--ink)}
+.conseq-del{flex:0 0 auto;width:34px;height:36px;display:grid;place-items:center;border:2px solid var(--ink);background:#fff;color:var(--ink);cursor:pointer;padding:0}
+.conseq-del:hover{background:var(--ink);color:#fff}
+.conseq-del:active{transform:translate(1px,1px)}
+.conseq-del svg{width:13px;height:13px}
+.conseq-add{margin-top:6px}
+
+/* ---------- Rodapé da ficha / toast ---------- */
+.sheet-foot{border:2px solid var(--ink);background:#fff;box-shadow:var(--shadow);padding:10px 14px;font:500 11.5px/1.6 var(--f-body);color:var(--muted)}
+.sheet-foot b{color:var(--ink)}
+#toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,16px);background:var(--ink);color:#fff;padding:10px 16px;font:600 13px var(--f-body);border:2px solid #fff;outline:2px solid var(--ink);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:100;max-width:92vw;text-align:center}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.warn{background:#b3261e;outline-color:#b3261e;font-size:11.5px;padding:8px 13px}
+
+/* ---------- Flash de HP ---------- */
+@keyframes bump{0%{background:var(--ink);color:#fff}100%{background:#fcfcfc}}
+.bump{animation:bump .45s}
+/* Flash rápido dos botões de dano (vermelho) e cura (verde) */
+@keyframes flashRed{0%{background:#c62828;border-color:#c62828;color:#fff;box-shadow:3px 3px 0 #c62828}100%{background:#fff;border-color:var(--ink);color:var(--ink);box-shadow:3px 3px 0 var(--ink)}}
+@keyframes flashGreen{0%{background:#2e7d32;border-color:#2e7d32;color:#fff;box-shadow:3px 3px 0 #2e7d32}100%{background:#fff;border-color:var(--ink);color:var(--ink);box-shadow:3px 3px 0 var(--ink)}}
+.btn.flash-red{animation:flashRed .45s ease-out}
+.btn.flash-green{animation:flashGreen .45s ease-out}
+
+/* ---------- Página 2 — anotações livres (folha em branco) ---------- */
+.page2{background:var(--paper);border:2px solid var(--ink);box-shadow:var(--shadow);margin-top:26px;padding:26px 34px 34px}
+.page2-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:2px solid var(--ink);padding-bottom:10px;margin-bottom:16px}
+.page2-head h2{font:700 15px var(--f-head);letter-spacing:2.5px;text-transform:uppercase}
+.page2-head span{font:500 10px var(--f-body);letter-spacing:1px;text-transform:uppercase;color:var(--muted);text-align:right}
+.notes-area{display:block;width:100%;min-height:720px;border:0;background:transparent;font:500 14px/26px var(--f-body);color:var(--ink);resize:none;overflow:hidden;padding:6px 2px}
+.notes-area:focus{outline:none;background:#fdfdfd}
+.notes-area::placeholder{color:#b5b5b5}
+
+/* ---------- Modo visualização ---------- */
+body.view-mode .edit-only{display:none!important}
+
+/* ---------- Responsivo ---------- */
+@media screen and (max-width:860px){
+  .aspects-grid{grid-template-columns:1fr}
+  .aspect:first-child{grid-column:auto}
+  .two-col{grid-template-columns:1fr}
+  .vitals-grid{grid-template-columns:1fr}
+}
+@media screen and (max-width:640px){
+  .wrap{padding:14px 10px 46px}
+  .panel-body{padding:11px}
+  .brand .sub{display:none}
+  .brand .logo{font-size:17px}
+  .tb-sep{display:none}
+  .file-ops{margin-left:0;width:100%}
+  .tb-btn{padding:7px 8px;font-size:9px}
+  #tabbar{padding:6px 8px 0}
+  .tab{min-width:92px;max-width:150px;padding:6px 7px;font-size:9.5px}
+  .tab-add{width:26px;height:26px;font-size:16px}
+  .head-grid{grid-template-columns:1fr}
+  .photo-col{max-width:220px}
+  .lvl-tag{flex-basis:60px;padding-right:8px;margin-right:8px}
+  .lvl-tag i{display:none}
+  .lvl-tag b{font-size:17px}
+  .blocks{gap:5px}
+  .skill-box{font-size:11.5px;padding:7px 3px}
+  .hp-line input{width:68px;font-size:20px}
+  .ops{grid-template-columns:1fr}
+  .conseq{flex-wrap:wrap}
+  .conseq textarea{flex:1 1 100%} /* texto em linha própria: não espreme com a caixinha */
+  .mult{margin-left:98px}
+  .page2{padding:16px 14px 22px}
+  .notes-area{min-height:460px;line-height:24px}
+  .c-apply span{display:none}
+}
+
+/* ---------- Impressão (botão Imprimir) — a ficha INTEIRA em UMA folha A4 ---------- */
+@media print{
+  *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+  @page{size:A4;margin:8mm}
+  body{background:#fff}
+  #topstack,#tabbar,#toolbar,#toast,#viewBanner,#storageWarn,.page2,.ops,#dmgPreview{display:none!important}
+  button{display:none!important} /* nenhum botão vai pro papel */
+  .edit-only{display:none!important} /* dicas, lixeiras e rodapé ficam só na tela */
+  .wrap{max-width:100%;padding:0;margin:0}
+  #sheet,#sheet *{box-shadow:none!important} /* sombras sólidas não combinam com papel */
+
+  /* == MONTAGEM v7: identidade → perícias → aspectos → façanhas|extras → HP por último — 1 folha A4 == */
+  #sheet{display:grid;grid-template-columns:minmax(0,1fr);gap:3px} /* minmax(0,1fr): nada expande a folha além do papel */
+  #pIdent {grid-row:1}  /* identidade                     */
+  #pSkills{grid-row:2}  /* pirâmide (colunas alinhadas)   */
+  #pAspects{grid-row:3} /* aspectos em 2 col.             */
+  #sheet .two-col{grid-row:4;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:0} /* façanhas | extras */
+  .two-col .panel:last-child{order:-1} /* façanhas à esquerda, extras à direita */
+  #pVitals{grid-row:5}  /* hp | consequências — sempre por último */
+
+  .panel{break-inside:avoid;page-break-inside:avoid;margin:0}
+  .panel-h{padding:2px 10px}
+  .panel-h h2{font-size:11px;letter-spacing:1.5px}
+  .panel-body{padding:4px 5px}
+
+  /* Identidade: foto pequena no canto, campos mais justos */
+  #pIdent .head-grid{grid-template-columns:minmax(0,1fr) 70px;gap:6px}
+  .name-field{font-size:13.5px;padding:3px 7px}
+  .mini-box .field.lvl{font-size:14px;padding:3px 5px;width:70px}
+  .pd-nums b{font-size:15px}
+  .pd-nums span{font-size:11px}
+  .sq{width:19px;height:19px;font-size:11px}
+  .field{padding:3px 6px;font-size:11.5px}
+  textarea.field{line-height:13.5px;min-height:22px!important}
+
+  /* Perícias: colunas ALINHADAS — a etiqueta precisa de largura FIXA (o min-width:auto
+     do flex deixava EXCELENTE/RAZOÁVEL mais largas e escadeava as colunas no papel) */
+  .skill-cap{padding:2px 8px;font-size:8.5px;letter-spacing:1px;margin:0 0 2px}
+  .pyramid{gap:2px}
+  .skill-row{min-width:0}
+  .blocks{min-width:0;justify-content:flex-start}
+  .skill-box{padding:2px 3px;font-size:10.5px;max-width:none;min-width:0}
+  .lvl-tag{flex:0 0 56px;width:56px;min-width:0;overflow:hidden;padding-right:6px;margin-right:6px}
+  .lvl-tag i{font-size:7.2px;letter-spacing:.4px}
+  .lvl-tag b{font-size:16px}
+
+  /* HP & Consequências lado a lado na largura toda */
+  #pVitals .vitals-grid{grid-template-columns:250px 1fr;gap:10px}
+  .hp-line input{width:58px;font-size:16px;padding:2px}
+  .lbl{font-size:8px;letter-spacing:.8px;margin-bottom:1px}
+  .tag{min-width:62px;padding:2px 4px;font-size:8.5px}
+  .conseq{gap:5px;margin-bottom:3px}
+  .conseq textarea{font-size:11px;line-height:13px;padding:1px 5px;min-height:16px!important}
+  .c-apply{padding:1px 0;gap:4px}
+  .c-apply span{display:none}
+  .c-apply input{width:13px;height:13px}
+  .mult input{width:30px;font-size:10px;padding:3px 0}
+
+  /* Aspectos: volta pras 2 colunas — largura sobrando, cabe 3 fileiras */
+  .aspects-grid{grid-template-columns:1fr 1fr;gap:5px}
+  .aspect{padding:3px}
+  .num{width:16px;height:16px;font-size:8.5px}
+  .aspect-label{font-size:10.5px}
+  .aspect-text{font-size:11.5px;line-height:13.5px;padding:1px 2px;min-height:30px!important}
+
+  /* Extras e Façanhas GORDOS no papel (pedido): 10 linhas de escrita quando vazios —
+     10×13px de linha + padding 6px + borda 4px = 140px; a folga da folha cobre a engorda;
+     se o texto passar, o field-sizing cresce */
+  .ta.tall{height:auto!important;min-height:140px!important;line-height:13px}
+
+  .aspect,.conseq,.skill-row{break-inside:avoid;page-break-inside:avoid}
+  .photo-ph{padding:4px;gap:3px}
+  .photo-ph svg{width:16px;height:16px}
+  .photo-ph b,.photo-ph small,.photo-del{display:none} /* sem foto: só o quadrinho com ícone */
+  /* TODA caixa de texto imprime com a altura do CONTEÚDO MEDIDO NO PAPEL:
+     field-sizing:content (Chrome 123+) ignora a altura inline da tela e o rows — as
+     métricas da tela (fonte maior, janela mais estreita) inchavam as caixas no papel
+     e empurravam o HP pra página 2. Fallback (navegador velho): height:auto + rows
+     do beforeprint. min-height por família segura o visual das caixas vazias. */
+  textarea{overflow:visible;field-sizing:content!important;height:auto!important;min-height:0!important;max-height:none!important}
+}
+</style>
+</head>
+<body>
+
+<!-- ================= ABAS + BARRA SUPERIOR ================= -->
+<div id="topstack">
+
+  <!-- Abas: uma por ficha aberta (estilo navegador) -->
+  <div id="tabbar">
+    <div id="tabList" role="tablist" aria-label="Fichas abertas"></div>
+    <button class="tab-add" id="btnNewTab" type="button" title="Abrir outra ficha em uma nova aba" aria-label="Nova aba">+</button>
+  </div>
+
+  <header id="toolbar">
+    <div class="brand">
+      <span class="logo">FATE·MOD</span>
+      <span class="sub">Fichas para o Mestre · Fate Modificado</span>
+    </div>
+
+    <!-- Botão único: alterna entre Edição e Visualização -->
+    <button class="tb-btn primary" id="modeToggle" type="button" aria-pressed="true" title="Alternar entre modo Edição e modo Visualização">
+      <svg id="icoEdit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+      </svg>
+      <svg id="icoView" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle>
+      </svg>
+      <span id="modeLabel">Modo Edição</span>
+    </button>
+
+    <span class="tb-sep" aria-hidden="true"></span>
+
+    <div class="file-ops">
+      <button class="tb-btn" id="btnBackup" type="button" title="Baixar agora um snapshot .json com o nome do personagem (ex.: Alana Corvo Ficha RPG.json)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><path d="M17 21v-8H7v8"></path><path d="M7 3v5h8"></path></svg>
+        Backup
+      </button>
+      <button class="tb-btn" id="btnImportJson" type="button" title="Abrir um ou mais .json — cada ficha numa aba nova (ou nesta, se ela estiver em branco)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14V4"></path><path d="m8 8 4-4 4 4"></path><path d="M4 18v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1"></path></svg>
+        Importar JSON
+      </button>
+      <button class="tb-btn" id="btnPrint" type="button" title="Imprimir a ficha da aba atual — sai só a página 1, sem abas, barra de botões e anotações">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"></path><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+        Imprimir
+      </button>
+      <span class="tb-sep" aria-hidden="true"></span>
+      <button class="tb-btn" id="btnSaveSession" type="button" title="Baixar TODAS as abas num único arquivo de sessão (.json)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h11l5 5v11H4z"></path><path d="M8 4v5h7"></path><path d="M8 20v-5h8v5"></path></svg>
+        Salvar sessão
+      </button>
+      <button class="tb-btn" id="btnOpenSession" type="button" title="Restaurar um arquivo de sessão com todas as abas de uma vez">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z"></path><path d="M12 12v6"></path><path d="M9 15h6"></path></svg>
+        Abrir sessão
+      </button>
+      <span class="tb-sep" aria-hidden="true"></span>
+      <button class="tb-btn" id="btnNew" type="button" title="Abrir uma ficha nova em branco em outra aba">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><path d="M14 3v6h6"></path><path d="M12 13v6"></path><path d="M9 16h6"></path></svg>
+        Nova ficha
+      </button>
+    </div>
+  </header>
+</div>
+
+<main class="wrap">
+  <noscript><p style="border:2px solid #000;background:#fff;padding:10px">Ative o JavaScript para usar a ficha.</p></noscript>
+
+  <div id="storageWarn" hidden></div>
+
+  <div id="viewBanner" hidden>
+    <b>Modo visualização ativo.</b> Somente <b>HP</b>, <b>Pontos de Destino</b>, <b>Consequências</b>, <b>Extras</b> e <b>Anotações</b> podem ser alterados.
+  </div>
+
+  <!-- ================= FICHA ================= -->
+  <div id="sheet">
+
+    <!-- ===== A. Cabeçalho e identificação ===== -->
+    <section class="panel" id="pIdent">
+      <div class="panel-h">
+        <h2>Identidade</h2>
+        <span class="hint edit-only">nome · nível · destino · descrição · foto</span>
+      </div>
+      <div class="panel-body">
+        <div class="head-grid" id="headGrid">
+          <div class="head-left">
+            <label class="lbl" for="fName">Nome do personagem</label>
+            <input id="fName" class="field name-field" type="text" autocomplete="off" placeholder="Ex.: Alana Corvo, detetive do impossível">
+
+            <div class="mini-row">
+              <div class="mini-box">
+                <label class="lbl" for="fLevel">Nível</label>
+                <input id="fLevel" class="field lvl" type="number" min="1" max="20" step="1" value="1" aria-label="Nível do personagem">
+              </div>
+              <div class="mini-box pd-box">
+                <span class="lbl">Pontos de Destino (PD)</span>
+                <div class="pd-line">
+                  <button class="sq" id="pdMinus" type="button" aria-label="Gastar 1 PD">−</button>
+                  <div class="pd-nums"><b id="pdCur">3</b><span>/</span><span id="pdTotal">3</span></div>
+                  <button class="sq" id="pdPlus" type="button" aria-label="Recuperar 1 PD">+</button>
+                </div>
+              </div>
+              <button class="btn tiny edit-only" id="btnAddPhoto" type="button" hidden>+ Foto</button>
+            </div>
+
+            <label class="lbl" for="fDesc">Descrição</label>
+            <textarea id="fDesc" class="field" rows="2" placeholder="Aparência, história, personalidade, sotaque… (este campo cresce conforme você digita)"></textarea>
+          </div>
+
+          <div class="photo-col" id="photoCol">
+            <div class="photo-frame" id="photoFrame" role="button" tabindex="0" aria-label="Foto do personagem — clique para enviar uma imagem">
+              <img id="photoImg" alt="Foto do personagem" hidden>
+              <div class="photo-ph" id="photoPh">
+                <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="14" rx="1"></rect>
+                  <circle cx="12" cy="11" r="3.2"></circle>
+                  <path d="M4 17l5-5 4 4 3-3 4 4"></path>
+                </svg>
+                <b>Foto do personagem</b>
+                <small class="edit-only">(opcional — clique para enviar)</small>
+              </div>
+            </div>
+            <button class="btn tiny photo-del edit-only" id="btnRemovePhoto" type="button">Remover foto</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== B. Aspectos (5 espaços) ===== -->
+    <section class="panel" id="pAspects">
+      <div class="panel-h">
+        <h2>Aspectos</h2>
+        <span class="hint edit-only">5 espaços · rótulos personalizáveis</span>
+      </div>
+      <div class="panel-body aspects-grid">
+        <div class="aspect">
+          <div class="aspect-head"><span class="num">01</span><input class="aspect-label" type="text" value="Conceito Alto" placeholder="Rótulo do aspecto"></div>
+          <textarea class="aspect-text" data-max-h="62" placeholder="Uma frase que define quem seu personagem é…"></textarea>
+        </div>
+        <div class="aspect">
+          <div class="aspect-head"><span class="num">02</span><input class="aspect-label" type="text" value="Problema" placeholder="Rótulo do aspecto"></div>
+          <textarea class="aspect-text" data-max-h="62" placeholder="Algo que complica a vida dele regularmente…"></textarea>
+        </div>
+        <div class="aspect">
+          <div class="aspect-head"><span class="num">03</span><input class="aspect-label" type="text" value="Aspecto 3" placeholder="Rótulo do aspecto"></div>
+          <textarea class="aspect-text" data-max-h="62" placeholder="Vínculo, juramento, origem, posse marcante…"></textarea>
+        </div>
+        <div class="aspect">
+          <div class="aspect-head"><span class="num">04</span><input class="aspect-label" type="text" value="Aspecto 4" placeholder="Rótulo do aspecto"></div>
+          <textarea class="aspect-text" data-max-h="62" placeholder="Vínculo, juramento, origem, posse marcante…"></textarea>
+        </div>
+        <div class="aspect">
+          <div class="aspect-head"><span class="num">05</span><input class="aspect-label" type="text" value="Aspecto 5" placeholder="Rótulo do aspecto"></div>
+          <textarea class="aspect-text" data-max-h="62" placeholder="Vínculo, juramento, origem, posse marcante…"></textarea>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== C. Perícias — grade 5×5 com escolha livre e apoio abaixo ===== -->
+    <section class="panel" id="pSkills">
+      <div class="panel-h">
+        <h2>Perícias — Pirâmide 5×5</h2>
+        <span class="hint edit-only">escada no nv. 1 · vagas livres com apoio · +1 vaga por nível</span>
+      </div>
+      <div class="panel-body">
+        <div class="skill-cap" id="skillCapBox">Perícias em uso <b id="skillCap">0/10</b></div>
+        <p class="legend edit-only">
+          Os <b>10 primeiros blocos são obrigatórios</b> — a pirâmide do nível 1, a escada no canto inferior esquerdo: <b>×1 no +4, ×2 no +3, ×3 no +2 e ×4 no +1</b>. A partir do <b>nível 2</b>, cada nível dá <b>+1 vaga livre</b>: você escreve em <b>qualquer bloco com apoio</b>, sem ordem ou posição fixa. Quando as vagas acabam, os blocos vazios voltam a mostrar <b>bloqueado</b> até você subir de nível (grade completa: 25 perícias no nível 16).
+          Vale a <b>lógica de edifício</b>: só preencha um bloco se o bloco <b>diretamente abaixo</b> dele já estiver preenchido — tentar escrever em um bloco sem apoio dispara o aviso <b>“Bloco sem apoio”</b>. Para remover uma perícia, apague o texto — quem dependia dela como apoio também sai.
+        </p>
+        <div class="pyramid" id="pyramid" aria-label="Grade de perícias 5 por 5"></div>
+      </div>
+    </section>
+
+    <!-- ===== D. Extras e Façanhas ===== -->
+    <div class="two-col">
+      <section class="panel">
+        <div class="panel-h">
+          <h2>Extras</h2>
+          <span class="hint edit-only">equipamento &amp; regras próprias</span>
+        </div>
+        <div class="panel-body">
+          <textarea id="fExtras" class="field ta tall" data-keep placeholder="Equipamento, magias, veículos, contatos, poderes — tudo que não é perícia nem façanha…"></textarea>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-h">
+          <h2>Façanhas (Stunts)</h2>
+          <span class="hint edit-only">habilidades especiais</span>
+        </div>
+        <div class="panel-body">
+          <textarea id="fStunts" class="field ta tall" placeholder="Façanhas do personagem: bônus situacionais, técnicas, poderes com custo…"></textarea>
+        </div>
+      </section>
+    </div>
+
+    <!-- ===== E. HP e Consequências ===== -->
+    <section class="panel" id="pVitals">
+      <div class="panel-h">
+        <h2>HP &amp; Consequências</h2>
+        <span class="hint edit-only">editável também no modo visualização</span>
+      </div>
+      <div class="panel-body vitals-grid">
+        <div class="hp-box">
+          <span class="lbl">HP — Pontos de Vida</span>
+          <div class="hp-line">
+            <input id="hpCur" class="field" type="number" min="0" value="10" data-keep aria-label="HP atual">
+            <span class="slash">/</span>
+            <input id="hpTot" class="field" type="number" min="0" value="10" data-keep aria-label="HP total">
+          </div>
+          <div class="ops">
+            <div class="op">
+              <label for="dmgIn">Receber dano</label>
+              <div class="dmg-row">
+                <input id="dmgIn" type="number" min="0" placeholder="0" data-keep aria-label="Dano recebido">
+              </div>
+              <div class="dmg-preview" id="dmgPreview" hidden></div>
+              <button class="btn tiny" id="btnDmg" type="button">Aplicar dano</button>
+            </div>
+            <div class="op">
+              <label for="healIn">Receber cura</label>
+              <input id="healIn" type="number" min="0" placeholder="0" data-keep>
+              <button class="btn tiny" id="btnHeal" type="button">Curar</button>
+            </div>
+          </div>
+        </div>
+        <div class="conseq-box">
+          <span class="lbl">Consequências — marque as caixinhas das que se aplicam ao dano; o × (1.0 a 2.5) pesa a gravidade</span>
+          <div id="conseqList"></div>
+          <button class="btn tiny conseq-add" id="btnAddConseq" type="button">+ Adicionar consequência</button>
+        </div>
+      </div>
+    </section>
+
+    <footer class="sheet-foot edit-only">
+      <p><b>Abas:</b> cada aba é uma ficha independente — o <b>+</b> no topo abre outra, o <b>×</b> fecha, e o <b>Importar JSON</b> abre o arquivo numa aba nova. O rascunho fica salvo neste navegador, mas se o Android abrir o arquivo por um endereço temporário (content://) ele se perde: aí o seguro é <b>Salvar sessão</b> (baixa todas as abas num arquivo) e <b>Abrir sessão</b> (devolve todas de uma vez).</p>
+      <p><b>Para durar:</b> abra pelo endereço <b>http://localhost:8080/Fichas%20m%C3%BAltiplas.html</b> (Termux: <b>bash /storage/emulated/0/Documents/OC/rpg/servir-fichas.sh</b>) e salve como favorito. Depois da primeira abertura ele funciona até com o servidor desligado. O Android não deixa o Chrome abrir HTML por <b>file://</b> nesta versão, por isso o servidor local.</p>
+    </footer>
+
+    <!-- ===== Página 2 — Anotações livres (folha em branco) ===== -->
+    <section class="page2" id="page2" aria-label="Página 2 — anotações livres">
+      <div class="page2-head">
+        <h2>Anotações</h2>
+        <span>Página 2 · escreva o que quiser</span>
+      </div>
+      <textarea id="fNotes" class="notes-area" data-keep placeholder="Espaço livre para a sessão: resumo dos acontecimentos, pistas, NPCs conhecidos, combinações fechadas, planos, tesouros, dívidas, ideias…"></textarea>
+    </section>
+  </div>
+</main>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<!-- Entradas de arquivo ocultas -->
+<input type="file" id="fileJson" accept=".json,application/json" multiple hidden>
+<input type="file" id="fileSession" accept=".json,application/json" hidden>
+<input type="file" id="filePhoto" accept="image/*" hidden>
+
+<script>
+'use strict';
+/* =====================================================================
+   FICHAS PARA O MESTRE — FATE CORE MODIFICADO (arquivo único)
+   - ABAS: cada aba é uma ficha independente (como no navegador). O + abre
+     outra, o × fecha, cada aba tem seu próprio autosave e nome na aba.
+   - Pirâmide de perícias 5×5: 10 blocos OBRIGATÓRIOS no nível 1 (+4×1,
+     +3×2, +2×3, +1×4); do nível 2 em diante o nível dá VAGAS LIVRES
+     (10 + 1 por nível) para usar em QUALQUER bloco com apoio, sem ordem
+     fixa. Lógica de edifício: apoio direto abaixo — tentar escrever sem
+     apoio dispara o aviso vermelho "Bloco sem apoio"
+   - HP com dano e cura, com flash vermelho/verde nos botões
+   - Página 2: folha em branco para anotações livres da sessão
+   - Consequências dinâmicas: ×1.0–×2.5 por linha + caixinha "dano";
+     o dano multiplica a SOMA ADITIVA dos × das linhas marcadas
+     (total = 1 + Σ(×−1); o total pode passar de 2,5, o × individual não)
+   - Backup (com nome do personagem) / Importar JSON (abre em aba nova)
+   - Botão único alterna Modo Edição x Visualização (dicas só na edição)
+   ===================================================================== */
+
+/* ---------------- Atalhos e constantes ---------------- */
+const $  = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+const APP_TYPE    = 'fate-sheet-modificado';
+const APP_VERSION = 12;
+const LS_META     = 'fateModSheet.tabs.v1';       // lista de abas abertas + aba ativa
+const LS_TAB      = 'fateModSheet.tab.';          // rascunho de cada aba (uma chave por aba)
+const LS_OLD      = 'fateModSheet.autosave.v1';   // rascunho antigo (versão sem abas)
+const PD_MAX      = 3; // limite máximo fixo de Pontos de Destino
+
+/* Linhas da grade, de cima (+5) para a base (+1) — todas com 5 blocos */
+const SKILL_LEVELS = [
+  { lv: 5, name: 'Excelente' },
+  { lv: 4, name: 'Ótimo' },
+  { lv: 3, name: 'Bom' },
+  { lv: 2, name: 'Razoável' },
+  { lv: 1, name: 'Médio' }
+];
+const DEFAULT_ASPECT_LABELS = ['Conceito Alto', 'Problema', 'Aspecto 3', 'Aspecto 4', 'Aspecto 5'];
+
+/* ---------------- Estado de execução ---------------- */
+const pd    = { cur: 3, total: PD_MAX };
+const photo = { data: null, visible: true };
+let mode    = 'edit'; // 'edit' | 'view'
+let saveTimer = null;
+
+/* ---------------- Vagas de perícia por nível ----------------
+   Nível 1: os 10 blocos OBRIGATÓRIOS em escada (+4×1, +3×2, +2×3, +1×4).
+   Do nível 2 em diante o nível dá VAGAS LIVRES (10 + 1 por nível): a vaga
+   vale para qualquer bloco com apoio, sem posição fixa. Quadrado completo
+   (25 perícias) no nível 16. */
+function skillCapacity(pjLevel) {
+  const lvl = Math.max(1, Math.min(20, parseInt(pjLevel, 10) || 1));
+  return Math.min(25, 9 + lvl);
+}
+/* Escada obrigatória do nível 1 (colunas 1-based): +1×4, +2×3, +3×2, +4×1 */
+function isLadder(l, c1) { return c1 <= 5 - l; }
+
+/* Helpers da grade: linhas de inputs, posição de um bloco e cascatas */
+function skillBoxes() {
+  const rows = {};
+  for (let l = 1; l <= 5; l++) rows[l] = $$('.skill-row[data-level="' + l + '"] .skill-box');
+  return rows;
+}
+function skillPos(inp) {
+  const row = inp.closest('.skill-row');
+  return {
+    l: parseInt(row.dataset.level, 10),
+    c: Array.prototype.indexOf.call(row.querySelector('.blocks').children, inp)
+  };
+}
+/* Nº de blocos preenchidos acima, na mesma coluna (apoio em cadeia) */
+function countDependents(l, c) {
+  const rows = skillBoxes(); let k = 0;
+  for (let x = l + 1; x <= 5; x++) { if (rows[x][c].value.trim() === '') break; k++; }
+  return k;
+}
+function clearStack(l, c) {
+  const rows = skillBoxes();
+  for (let x = l + 1; x <= 5; x++) { if (rows[x][c].value.trim() === '') break; rows[x][c].value = ''; }
+}
+/* Remove perícias sem apoio (p. ex., de um JSON importado) — de baixo p/ cima */
+function pruneSkills() {
+  const rows = skillBoxes(); let n = 0;
+  for (let l = 2; l <= 5; l++) {
+    rows[l].forEach((inp, c) => {
+      if (inp.value.trim() !== '' && rows[l - 1][c].value.trim() === '') { inp.value = ''; n++; }
+    });
+  }
+  return n;
+}
+
+/* ---------------- Utilitários ---------------- */
+function toast(msg, kind) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.toggle('warn', kind === 'warn');
+  t.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.remove('show'), 2800);
+}
+function download(filename, blob) {
+  const a = document.createElement('a');
+  const url = URL.createObjectURL(blob);
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+/* Nome do arquivo: nome do personagem + "Ficha RPG" (ex.: "Alana Corvo Ficha RPG.json") */
+function backupName() {
+  const n = ($('#fName').value || '').trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ');
+  return ((n ? n + ' ' : '') + 'Ficha RPG') + '.json';
+}
+function clampMult(v) {
+  v = parseFloat(String(v).replace(',', '.'));
+  if (isNaN(v)) v = 1;
+  return Math.min(2.5, Math.max(1, v));
+}
+/* Encolhe a foto (máx. 640px, JPEG) antes de guardar — cabe folgado
+   na memória do navegador e não derruba o autosave das outras abas. */
+function shrinkImage(file, maxSide, cb) {
+  const rd = new FileReader();
+  rd.onerror = () => cb(null);
+  rd.onload = () => {
+    const img = new Image();
+    img.onerror = () => cb(rd.result);
+    img.onload = () => {
+      let w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+      if (!w || !h) { cb(rd.result); return; }
+      const k = Math.min(1, maxSide / Math.max(w, h));
+      w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k));
+      const cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      const ctx = cv.getContext('2d');
+      if (!ctx) { cb(rd.result); return; }
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      try { cb(cv.toDataURL('image/jpeg', 0.82)); } catch (e) { cb(rd.result); }
+    };
+    img.src = rd.result;
+  };
+  rd.readAsDataURL(file);
+}
+
+/* =====================================================================
+   ABAS — cada aba guarda uma ficha inteira (o estado do personagem).
+   O DOM é único: ao trocar de aba, o estado da aba atual é fotografado,
+   o novo estado é aplicado na tela e cada aba persiste no autosave dela.
+   ===================================================================== */
+const tabs = [];
+let activeTabId = null;
+let idSeq = 0;
+
+function newId() {
+  return 't' + Date.now().toString(36) + '-' + (++idSeq) + Math.random().toString(36).slice(2, 5);
+}
+function currentTab() {
+  return tabs.find((t) => t.id === activeTabId) || tabs[0] || null;
+}
+function tabName(state) {
+  const n = ((state && state.name) || '').trim();
+  return n || 'Sem nome';
+}
+/* Aba sem nada escrito? Serve para reaproveitar em vez de abrir outra */
+function isEmptyState(state) {
+  if (!state) return true;
+  if ([state.name, state.description, state.extras, state.stunts, state.notes]
+      .some((v) => (v || '').trim())) return false;
+  if (Array.isArray(state.skills) && state.skills.some((r) =>
+      Array.isArray(r) && r.some((v) => (v || '').trim()))) return false;
+  if (Array.isArray(state.aspects) && state.aspects.some((a) => a && (a.text || '').trim())) return false;
+  if (state.photo && state.photo.data) return false;
+  return true;
+}
+/* Fotografia o que está na tela agora (o "character" do JSON) */
+function snapshot() { return collectState().character; }
+
+function saveMeta() {
+  try {
+    localStorage.setItem(LS_META, JSON.stringify({
+      activeId: activeTabId,
+      tabs: tabs.map((t) => ({ id: t.id, name: t.name }))
+    }));
+  } catch (e) { /* cota cheia: ignora */ }
+}
+/* Grava a aba ativa no localStorage, já com o nome atualizado.
+   Se estourar a cota (foto grande), tenta de novo sem a foto e avisa. */
+function persistNow() {
+  const t = currentTab(); if (!t) return;
+  t.state = snapshot();
+  t.name = tabName(t.state);
+  try {
+    localStorage.setItem(LS_TAB + t.id, JSON.stringify(t.state));
+  } catch (e) {
+    let ok = false;
+    try {
+      const slim = JSON.parse(JSON.stringify(t.state));
+      if (slim.photo) slim.photo.data = null;
+      localStorage.setItem(LS_TAB + t.id, JSON.stringify(slim));
+      ok = true;
+    } catch (e2) { ok = false; }
+    storageWarn(ok
+      ? 'A ficha não caberia com a foto; ela foi gravada sem a imagem. Baixe um <b>Backup</b> para guardar a foto.'
+      : '');
+  }
+  saveMeta();
+  setTabLabel(t);
+}
+/* Aviso fixo: este navegador/endereço não está guardando a memória local */
+let storageWarnedOnce = false;
+function storageWarn(msg) {
+  const el = $('#storageWarn'); if (!el) return;
+  el.hidden = false;
+  el.innerHTML = '<b>O navegador não está guardando o rascunho.</b> ' + (msg ||
+    'Ao fechar ou recarregar, as abas somem. Use <b>Salvar sessão</b> antes de sair e <b>Abrir sessão</b> ao voltar — ou abra o arquivo por um endereço file:// (veja a dica no rodapé).');
+  if (!storageWarnedOnce) {
+    storageWarnedOnce = true;
+    toast('Sem memória local neste navegador — use Salvar sessão.', 'warn');
+  }
+}
+/* Teste rápido de escrita/leitura do localStorage */
+function storageOK() {
+  try {
+    localStorage.setItem('__fateTest', '1');
+    const ok = localStorage.getItem('__fateTest') === '1';
+    localStorage.removeItem('__fateTest');
+    return ok;
+  } catch (e) { return false; }
+}
+function setTabLabel(t) {
+  const node = $('#tabList [data-tab-id="' + t.id + '"] .tname');
+  if (node) node.textContent = t.name;
+  const btn = $('#tabList [data-tab-id="' + t.id + '"]');
+  if (btn) btn.title = t.name;
+  if (t.id === activeTabId) document.title = t.name + ' — Fichas para o Mestre';
+}
+function renderTabs() {
+  const list = $('#tabList');
+  list.innerHTML = '';
+  tabs.forEach((t) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tab' + (t.id === activeTabId ? ' active' : '');
+    b.dataset.tabId = t.id;
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', String(t.id === activeTabId));
+    b.title = t.name;
+    const name = document.createElement('span');
+    name.className = 'tname';
+    name.textContent = t.name;
+    b.appendChild(name);
+    if (tabs.length > 1) {
+      const x = document.createElement('span');
+      x.className = 'tab-x';
+      x.dataset.close = '1';
+      x.setAttribute('role', 'button');
+      x.setAttribute('aria-label', 'Fechar a aba ' + t.name);
+      x.textContent = '×';
+      b.appendChild(x);
+    }
+    list.appendChild(b);
+  });
+  const cur = currentTab();
+  if (cur) document.title = cur.name + ' — Fichas para o Mestre';
+}
+/* Cria uma aba (de estado vazio ou de um JSON importado) e a ativa */
+function openTab(state) {
+  persistNow();
+  const t = { id: newId(), name: tabName(state || {}), state: null };
+  tabs.push(t);
+  activeTabId = t.id;
+  applyState(state || {});
+  t.state = snapshot();
+  t.name = tabName(t.state);
+  renderTabs();
+  persistNow();
+  return t;
+}
+function switchTab(id) {
+  if (id === activeTabId) return;
+  if (!tabs.some((t) => t.id === id)) return;
+  persistNow();
+  activeTabId = id;
+  const t = currentTab();
+  applyState(t.state || {});
+  t.state = snapshot();
+  t.name = tabName(t.state);
+  renderTabs();
+  saveMeta();
+  const box = $('#topstack');
+  if (box) box.scrollIntoView({ block: 'start' });
+}
+function closeTab(id) {
+  if (tabs.length <= 1) { toast('Deixe pelo menos uma aba aberta.', 'warn'); return; }
+  const i = tabs.findIndex((t) => t.id === id);
+  if (i < 0) return;
+  const wasActive = id === activeTabId;
+  if (wasActive) persistNow();
+  tabs.splice(i, 1);
+  try { localStorage.removeItem(LS_TAB + id); } catch (e) {}
+  if (wasActive) {
+    activeTabId = tabs[Math.min(i, tabs.length - 1)].id;
+    applyState(currentTab().state || {});
+  }
+  renderTabs();
+  saveMeta();
+  toast('Aba fechada.');
+}
+function wireTabs() {
+  $('#tabList').addEventListener('click', (e) => {
+    const close = e.target.closest && e.target.closest('.tab-x');
+    const tab = e.target.closest && e.target.closest('.tab');
+    if (!tab) return;
+    if (close) { e.preventDefault(); e.stopPropagation(); closeTab(tab.dataset.tabId); return; }
+    switchTab(tab.dataset.tabId);
+  });
+  /* Roda do mouse rola a faixa de abas na horizontal */
+  $('#tabbar').addEventListener('wheel', (e) => {
+    if (e.deltaY) e.currentTarget.scrollLeft += e.deltaY;
+  }, { passive: true });
+  $('#btnNewTab').addEventListener('click', () => {
+    persistNow();
+    const cur = currentTab();
+    if (cur && isEmptyState(cur.state)) { toast('Esta aba já está em branco.'); return; }
+    openTab({});
+    toast('Nova ficha aberta em outra aba.');
+  });
+  window.addEventListener('beforeunload', () => {
+    clearTimeout(saveTimer);
+    persistNow();
+  });
+  /* No Android o beforeunload quase nunca dispara: pagehide/visibilitychange
+     são os eventos em que dá para gravar antes de sair do app. */
+  window.addEventListener('pagehide', () => { clearTimeout(saveTimer); persistNow(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { clearTimeout(saveTimer); persistNow(); }
+  });
+}
+
+/* ---------------- Textareas que crescem sozinhos ---------------- */
+function autoGrow(el) {
+  if (!el || el.tagName !== 'TEXTAREA') return;
+  const maxH = parseInt(el.dataset.maxH, 10) || 0; // ex.: aspectos limitados a ~2,5 linhas
+  el.style.height = 'auto';
+  let h = el.scrollHeight;
+  if (maxH && h > maxH) { h = maxH; el.classList.add('scrolling'); }
+  else { el.classList.remove('scrolling'); }
+  el.style.height = h + 'px';
+}
+function growAll() { $$('#sheet textarea').forEach(autoGrow); }
+
+/* ---------------- Impressão: caixas com a altura certa no papel ----------------
+   A altura inline da tela vale mais que a fonte do papel e ficaria gorda. Antes de
+   imprimir o JS conta as linhas do texto (métricas da tela, que sempre encaixam mais
+   que as do papel) e escreve no atributo rows — o CSS de impressão usa height:auto e
+   a caixa nasce do tamanho do conteúdo, sem atravessar borda. Depois devolve tudo. */
+let _printRows = null;
+window.addEventListener('beforeprint', () => {
+  if (_printRows) return; // já imprimindo: não sobrescreve o snapshot original
+  _printRows = $$('#sheet textarea').map((t) => t.getAttribute('rows') || '');
+  $$('#sheet textarea').forEach((t) => {
+    const lh = parseFloat(getComputedStyle(t).lineHeight) || 20;
+    t.rows = Math.max(1, Math.ceil(t.scrollHeight / lh));
+  });
+});
+window.addEventListener('afterprint', () => {
+  if (!_printRows) return;
+  $$('#sheet textarea').forEach((t, i) => {
+    if (_printRows[i]) t.setAttribute('rows', _printRows[i]);
+    else t.removeAttribute('rows');
+  });
+  _printRows = null;
+});
+
+/* ---------------- Grade de perícias 5×5 ---------------- */
+function buildSkills() {
+  const pyr = $('#pyramid');
+  SKILL_LEVELS.forEach(({ lv, name }) => {
+    const row = document.createElement('div');
+    row.className = 'skill-row';
+    row.dataset.level = lv;
+
+    const tag = document.createElement('div');
+    tag.className = 'lvl-tag';
+    tag.innerHTML = '<b>+' + lv + '</b><i>' + name + '</i>';
+
+    const blocks = document.createElement('div');
+    blocks.className = 'blocks';
+    for (let i = 0; i < 5; i++) {
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'skill-box';
+      inp.autocomplete = 'off';
+      inp.setAttribute('aria-label', 'Perícia +' + lv + ' — coluna ' + (i + 1));
+      blocks.appendChild(inp);
+    }
+    row.append(tag, blocks);
+    pyr.appendChild(row);
+  });
+
+  /* Guarda o valor anterior para restaurar se o usuário cancelar a remoção */
+  $('#pyramid').addEventListener('focusin', (e) => {
+    if (e.target.classList && e.target.classList.contains('skill-box')) e.target.dataset.prev = e.target.value;
+  });
+  /* Digitar recalcula suportes; apagar com dependentes acima pede confirmação */
+  $('#pyramid').addEventListener('input', (e) => {
+    const t = e.target;
+    if (!t.classList || !t.classList.contains('skill-box') || mode === 'view') return;
+    if (t.value.trim() === '' && (t.dataset.prev || '') !== '') {
+      const pos = skillPos(t);
+      const dep = countDependents(pos.l, pos.c);
+      if (dep > 0) {
+        const ok = window.confirm('Remover esta perícia também limpará ' + dep + ' bloco(s) acima que usavam ela como apoio. Continuar?');
+        if (!ok) { t.value = t.dataset.prev; computeLocks(); t.focus(); return; }
+        clearStack(pos.l, pos.c);
+        toast(dep + ' bloco(s) acima perderam o apoio e foram limpos.');
+      }
+    }
+    computeLocks(); scheduleSave();
+  });
+  /* Clicar em bloco indisponível explica o porquê (só no modo edição) */
+  $('#pyramid').addEventListener('click', (e) => {
+    const t = e.target;
+    if (!t.classList || !t.classList.contains('skill-box') || mode === 'view') return;
+    if (t.classList.contains('filled')) return;
+    if (t.classList.contains('nosupport')) {
+      toast('Bloco sem apoio — preencha primeiro o bloco diretamente abaixo deste.', 'warn');
+    } else if (t.classList.contains('locked')) {
+      const lvl = Math.max(1, Math.min(20, parseInt($('#fLevel').value, 10) || 1));
+      toast(lvl === 1
+        ? 'Bloqueado — no nível 1 só a escada de 10 pode ser escrita. A partir do nível 2 as vagas ficam livres.'
+        : 'Bloqueado — sem vagas: o nível ' + lvl + ' permite ' + skillCapacity(lvl) + ' perícias. Suba de nível para liberar +1 vaga.');
+    }
+  });
+}
+
+/* Regras da pirâmide:
+   1) Nível 1: só a escada de 10 blocos (+4×1, +3×2, +2×3, +1×4) pode ser
+      escrita. Do nível 2 em diante o nível dá VAGAS LIVRES (10 + 1 por
+      nível): enquanto houver vaga, qualquer bloco com apoio aceita texto,
+      sem posição fixa — acabando as vagas, os vazios mostram "bloqueado".
+      Blocos já preenchidos nunca travam (protege fichas antigas/importadas).
+   2) Lógica de edifício: a base (+1) escreve sempre; acima, só se o bloco
+      da MESMA coluna, na linha de baixo, estiver preenchido — tentar
+      escrever sem apoio dispara o aviso vermelho "Bloco sem apoio". */
+function computeLocks() {
+  const rows = skillBoxes();
+
+  const lvl = Math.max(1, Math.min(20, parseInt($('#fLevel').value, 10) || 1));
+  const cap = skillCapacity(lvl);
+  let filled = 0;
+  for (let l = 1; l <= 5; l++) rows[l].forEach((inp) => { if (inp.value.trim() !== '') filled++; });
+  const temVaga = filled < cap;
+
+  for (let l = 1; l <= 5; l++) {
+    rows[l].forEach((inp, c) => {
+      const hasText = inp.value.trim() !== '';
+      const support = l === 1 || rows[l - 1][c].value.trim() !== '';
+      /* Liberado = escada do nível 1 (sempre) ou vaga livre (nv. 2+, qualquer bloco) */
+      const unlocked = hasText || isLadder(l, c + 1) || (lvl >= 2 && temVaga);
+      const canWrite = hasText || (unlocked && support);
+
+      inp.classList.toggle('filled', hasText);
+      inp.classList.toggle('locked', !hasText && !unlocked);
+      inp.classList.toggle('nosupport', !hasText && unlocked && !support);
+      inp.readOnly = mode === 'view' || !canWrite;
+
+      if (canWrite) inp.removeAttribute('tabindex');
+      else inp.tabIndex = -1;
+
+      if (mode === 'view') { inp.placeholder = ''; inp.title = ''; return; }
+      if (!hasText && !unlocked) {
+        inp.placeholder = 'bloqueado';
+        inp.title = lvl === 1
+          ? 'Bloqueado — no nível 1 só a escada de 10 pode ser escrita; a partir do nível 2 as vagas ficam livres.'
+          : 'Bloqueado — sem vagas: o nível ' + lvl + ' permite ' + cap + ' perícias e você já usou ' + filled + '.';
+      } else if (!hasText && !support) {
+        /* fica em branco: o aviso "Bloco sem apoio" só aparece ao tentar usar */
+        inp.placeholder = '';
+        inp.title = 'Bloco sem apoio — preencha primeiro o bloco diretamente abaixo.';
+      } else {
+        inp.placeholder = l === 1 ? 'Perícia…' : '';
+        inp.title = '';
+      }
+    });
+  }
+
+  /* Contador de vagas (Perícias em uso: X/N) */
+  const capBox = $('#skillCapBox'), capNum = $('#skillCap');
+  if (capNum) {
+    capNum.textContent = filled + '/' + cap;
+    capBox.classList.toggle('over', filled > cap);
+    capBox.title = filled > cap ? 'Há mais perícias do que o nível permite — suba de nível ou remova algumas.' : '';
+  }
+}
+
+/* ---------------- Modo Edição / Visualização (botão único) ---------------- */
+function setMode(m) {
+  mode = m;
+  document.body.classList.toggle('view-mode', m === 'view');
+  $('#modeLabel').textContent = m === 'edit' ? 'Modo Edição' : 'Modo Visualização';
+  $('#icoEdit').hidden = m !== 'edit';
+  $('#icoView').hidden = m !== 'view';
+  $('#modeToggle').setAttribute('aria-pressed', String(m === 'edit'));
+  $('#viewBanner').hidden = m !== 'view';
+  refreshEditable(); computeLocks();
+}
+/* Em visualização, apenas campos com data-keep continuam editáveis
+   (HP, PD, dano/cura, consequências e extras). */
+function refreshEditable() {
+  $$('#sheet input, #sheet textarea').forEach((el) => {
+    if (el.dataset.keep !== undefined) { el.readOnly = false; return; }
+    if (el.classList.contains('skill-box')) return; // resolvido em computeLocks()
+    el.readOnly = (mode === 'view');
+  });
+}
+
+/* ---------------- Pontos de Destino (máximo fixo 3) ---------------- */
+function renderPD() {
+  $('#pdCur').textContent = pd.cur;
+  $('#pdTotal').textContent = pd.total;
+  $('#pdMinus').disabled = pd.cur <= 0;
+  $('#pdPlus').disabled = pd.cur >= pd.total;
+}
+
+/* ---------------- HP: dano e cura ---------------- */
+function hpVals() {
+  return {
+    cur: Math.max(0, parseInt($('#hpCur').value, 10) || 0),
+    tot: Math.max(0, parseInt($('#hpTot').value, 10) || 0)
+  };
+}
+function clampHP() {
+  const { cur, tot } = hpVals();
+  $('#hpTot').value = tot;
+  $('#hpCur').value = Math.min(cur, tot);
+}
+function flash(el) {
+  el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump');
+}
+function flashBtn(el, cls) {
+  el.classList.remove('flash-red', 'flash-green'); void el.offsetWidth; el.classList.add(cls);
+}
+/* Multiplicador do dano: soma ADITIVA dos extras das consequências MARCADAS.
+   Cada × conta só o que passa de 1 (2,0 → +1,0; 1,5 → +0,5):
+   total = 1 + (×₁−1) + (×₂−1)… O total pode passar de 2,5; o × individual não. */
+function computeDmgMult() {
+  let total = 1; const parts = [];
+  $$('#conseqList .conseq').forEach((row) => {
+    const cb = $('.c-apply input', row);
+    if (!cb || !cb.checked) return;
+    if (!$('textarea', row).value.trim()) return;
+    const m = clampMult($('.mult input', row).value);
+    if (m <= 1) return;
+    parts.push(m - 1);
+    total += m - 1;
+  });
+  total = Math.round(total * 10) / 10; /* mata poeira de ponto flutuante */
+  return { total: total, parts: parts };
+}
+function fmtMult(v) { return v.toFixed(1).replace('.', ','); }
+function fmtNum(v) { return Number.isInteger(v) ? String(v) : fmtMult(v); }
+/* Lembrete fixo enquanto o dano está digitado: "5 × (1 + 1,0 + 0,5) = 12,5 → 13" */
+function updateDmgPreview() {
+  const pv = $('#dmgPreview'); if (!pv) return;
+  const n = Math.max(0, parseInt($('#dmgIn').value, 10) || 0);
+  if (n <= 0) { pv.hidden = true; return; }
+  const { total, parts } = computeDmgMult();
+  pv.hidden = false;
+  if (total > 1) {
+    const exact = n * total;
+    const aplicado = Math.max(1, Math.round(exact));
+    const conta = '<b>' + n + '</b> × (1 + ' + parts.map(fmtMult).join(' + ') + ')';
+    pv.classList.add('warn');
+    /* seta só quando o arredondamento muda o número (12,5 → 13; 10 fica 10) */
+    pv.innerHTML = exact === aplicado
+      ? conta + ' = <b>' + aplicado + '</b> de dano'
+      : conta + ' = ' + fmtNum(exact) + ' → <b>' + aplicado + '</b> de dano';
+  } else {
+    pv.classList.remove('warn');
+    pv.textContent = n + ' de dano direto no HP';
+  }
+}
+function applyDamage() {
+  const n = Math.max(0, parseInt($('#dmgIn').value, 10) || 0);
+  if (n <= 0) { toast('Informe quantos pontos de dano foram recebidos.'); return; }
+  const { total } = computeDmgMult();
+  const aplicado = Math.max(1, Math.round(n * total));
+  clampHP();
+  const { tot } = hpVals();
+  const novo = Math.max(0, (parseInt($('#hpCur').value, 10) || 0) - aplicado);
+  $('#hpCur').value = novo;
+  $('#dmgIn').value = '';
+  updateDmgPreview();
+  flash($('#hpCur')); flashBtn($('#btnDmg'), 'flash-red'); scheduleSave();
+  toast(total > 1
+    ? 'Dano aplicado: ' + n + ' × ' + fmtMult(total) + ' = −' + aplicado + ' HP (' + novo + '/' + tot + ').'
+    : 'Dano aplicado: −' + aplicado + ' HP (' + novo + '/' + tot + ').');
+}
+function applyHeal() {
+  const n = Math.max(0, parseInt($('#healIn').value, 10) || 0);
+  if (n <= 0) { toast('Informe quantos pontos serão curados.'); return; }
+  clampHP();
+  const { tot } = hpVals();
+  const novo = Math.min(tot, (parseInt($('#hpCur').value, 10) || 0) + n);
+  $('#hpCur').value = novo;
+  $('#healIn').value = '';
+  flash($('#hpCur')); flashBtn($('#btnHeal'), 'flash-green'); scheduleSave();
+  toast('Cura aplicada: +' + n + ' HP (' + novo + '/' + tot + ').');
+}
+
+/* ---------------- Consequências dinâmicas (multiplicador ×1.0–×2.5) ---------------- */
+const ICON_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"></path><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"></path><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>';
+function conseqRow(n, c) {
+  c = c || {};
+  const div = document.createElement('div');
+  div.className = 'conseq';
+  div.innerHTML =
+    '<span class="tag">Linha ' + n + '</span>' +
+    '<label class="c-apply" title="Marque para o × desta consequência entrar na conta do próximo dano">' +
+      '<input type="checkbox" data-keep aria-label="Aplicar a linha ' + n + ' ao dano">' +
+      '<span>dano</span>' +
+    '</label>' +
+    '<textarea class="field" rows="1" data-keep data-max-h="52" placeholder="Condição ou dano persistente…"></textarea>' +
+    '<span class="mult" title="Multiplicador de dano (×1.0 a ×2.5)">' +
+      '<i aria-hidden="true">×</i>' +
+      '<input type="number" min="1" max="2.5" step="0.1" placeholder="1.0" data-keep aria-label="Multiplicador de dano da linha ' + n + '">' +
+    '</span>' +
+    '<button class="conseq-del edit-only" type="button" title="Excluir esta consequência" aria-label="Excluir a linha ' + n + '">' + ICON_TRASH + '</button>';
+  $('textarea', div).value = c.text || '';
+  $('.mult input', div).value = clampMult(c.mult).toFixed(1);
+  if (c.applied) { $('.c-apply input', div).checked = true; div.classList.add('on'); }
+  return div;
+}
+function renderConsequences(list) {
+  const box = $('#conseqList');
+  box.innerHTML = '';
+  /* Lista vazia ([]) é preservada — o padrão de 4 linhas só vale quando não há lista */
+  const src = Array.isArray(list)
+    ? list
+    : [{ mult: 1, text: '' }, { mult: 1, text: '' }, { mult: 1, text: '' }, { mult: 1, text: '' }];
+  src.forEach((c, i) => box.appendChild(conseqRow(i + 1, c)));
+  updateDmgPreview();
+}
+function renumberConseqs() {
+  $$('#conseqList .conseq').forEach((row, i) => { $('.tag', row).textContent = 'Linha ' + (i + 1); });
+}
+/* ---------------- Coletar / aplicar estado completo ---------------- */
+function collectState() {
+  return {
+    type: APP_TYPE,
+    version: APP_VERSION,
+    savedAt: new Date().toISOString(),
+    skillsOrder: 'grade 5x5 — linhas de +5 (topo) a +1 (base); colunas da esquerda para a direita; 10 blocos obrigatorios no nivel 1 (+4x1, +3x2, +2x3, +1x4); do nivel 2 em diante o nivel da vagas livres (10 + 1 por nivel) para usar em qualquer bloco com apoio',
+    character: {
+      name: $('#fName').value,
+      level: parseInt($('#fLevel').value, 10) || 1,
+      description: $('#fDesc').value,
+      photo: { visible: photo.visible, data: photo.data },
+      fatePoints: { current: pd.cur, total: pd.total },
+      hp: {
+        current: parseInt($('#hpCur').value, 10) || 0,
+        total: parseInt($('#hpTot').value, 10) || 0
+      },
+      aspects: $$('.aspect').map((a) => ({
+        label: $('.aspect-label', a).value,
+        text: $('.aspect-text', a).value
+      })),
+      skills: SKILL_LEVELS.map(({ lv }) =>
+        $$('.skill-row[data-level="' + lv + '"] .skill-box').map((i) => i.value)),
+      extras: $('#fExtras').value,
+      stunts: $('#fStunts').value,
+      notes: $('#fNotes').value,
+      consequences: $$('.conseq').map((row) => {
+        const cb = $('.c-apply input', row);
+        return {
+          mult: clampMult($('.mult input', row).value),
+          text: $('textarea', row).value,
+          applied: !!(cb && cb.checked)
+        };
+      })
+    }
+  };
+}
+
+function applyState(ch) {
+  ch = ch && typeof ch === 'object' ? ch : {};
+
+  $('#fName').value = ch.name || '';
+  $('#fLevel').value = ch.level || 1;
+  $('#fDesc').value = ch.description || '';
+
+  const ph = ch.photo || {};
+  photo.data = (typeof ph.data === 'string' && ph.data) ? ph.data : null;
+  photo.visible = ph.visible !== false;
+
+  const fp = ch.fatePoints || {};
+  pd.total = PD_MAX;
+  pd.cur = parseInt(fp.current, 10);
+  if (isNaN(pd.cur)) pd.cur = 3;
+  pd.cur = Math.max(0, Math.min(PD_MAX, pd.cur));
+
+  const hp = ch.hp || {};
+  $('#hpTot').value = parseInt(hp.total, 10) || 10;
+  $('#hpCur').value = parseInt(hp.current, 10) || 10;
+  clampHP();
+
+  const aspects = $$('.aspect');
+  DEFAULT_ASPECT_LABELS.forEach((def, i) => {
+    const a = aspects[i]; if (!a) return;
+    const src = (ch.aspects && ch.aspects[i]) || {};
+    $('.aspect-label', a).value = src.label || def;
+    $('.aspect-text', a).value = src.text || '';
+  });
+
+  const sk = Array.isArray(ch.skills) ? ch.skills : [];
+  SKILL_LEVELS.forEach(({ lv }, idx) => {
+    const vals = sk[idx] || [];
+    $$('.skill-row[data-level="' + lv + '"] .skill-box').forEach((inp, i) => {
+      inp.value = vals[i] || '';
+    });
+  });
+
+  $('#fExtras').value = ch.extras || '';
+  $('#fStunts').value = ch.stunts || '';
+  $('#fNotes').value = ch.notes || '';
+
+  /* Consequências: aceita {mult,text,applied}, formato antigo (string) e lista vazia */
+  const cs = Array.isArray(ch.consequences)
+    ? ch.consequences.map((c) =>
+        typeof c === 'string'
+          ? { mult: 1, text: c, applied: false }
+          : { mult: clampMult(c && c.mult), text: (c && c.text) || '', applied: !!(c && c.applied) })
+    : null;
+  renderConsequences(cs);
+
+  /* Perícias sem apoio (JSON editado à mão) são removidas */
+  const pruned = pruneSkills();
+
+  renderPhoto(); renderPD(); growAll(); computeLocks(); refreshEditable(); scheduleSave();
+  return pruned;
+}
+
+/* ---------------- Foto (upload e remover) ---------------- */
+function renderPhoto() {
+  const hasImg = photo.visible && !!photo.data;
+  $('#photoImg').hidden = !hasImg;
+  if (photo.data) $('#photoImg').src = photo.data;
+  $('#photoPh').hidden = !(photo.visible && !photo.data);
+  $('#photoCol').hidden = !photo.visible;
+  $('#headGrid').classList.toggle('no-photo', !photo.visible);
+  $('#btnAddPhoto').hidden = photo.visible;
+  $('#btnRemovePhoto').hidden = !photo.visible;
+}
+
+/* ---------------- Salvamento automático (localStorage, uma chave por aba) ---------------- */
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(persistNow, 400);
+}
+
+/* ---------------- Exportações / Importações (JSON) ---------------- */
+function backupJSON() {
+  persistNow();
+  const name = backupName();
+  download(name, new Blob([JSON.stringify(collectState(), null, 2)], { type: 'application/json' }));
+  toast('Backup baixado: ' + name);
+}
+/* Importar abre o arquivo numa aba nova; se a aba atual estiver vazia,
+   ele entra nela (evita encher a faixa de abas com folhas em branco). */
+function importCharacter(ch) {
+  persistNow();
+  const cur = currentTab();
+  if (cur && isEmptyState(cur.state)) {
+    applyState(ch);
+    cur.state = snapshot();
+    cur.name = tabName(cur.state);
+    renderTabs(); persistNow();
+    toast('Ficha importada nesta aba.');
+  } else {
+    openTab(ch);
+    toast('Ficha importada em uma nova aba.');
+  }
+}
+function importJSONFile(file) {
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      const data = JSON.parse(rd.result);
+      const ch = data && typeof data === 'object' ? (data.character || data) : null;
+      if (!ch || typeof ch !== 'object' || Array.isArray(ch)) throw new Error('formato');
+      importCharacter(ch);
+    } catch (e) { toast('Arquivo JSON inválido ou incompatível.', 'warn'); }
+  };
+  rd.readAsText(file);
+}
+
+/* ---------------- Sessão completa (todas as abas num arquivo) ----------------
+   É a rede de segurança para quando o navegador joga a memória local fora:
+   "Salvar sessão" baixa tudo; "Abrir sessão" devolve todas as abas de uma vez. */
+const SESSION_TYPE = 'fate-sheets-session';
+function sessionFileName() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return 'Sessao Fichas ' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) +
+         ' ' + p(d.getHours()) + 'h' + p(d.getMinutes()) + '.json';
+}
+function exportSession() {
+  persistNow();
+  const data = {
+    type: SESSION_TYPE,
+    version: 1,
+    savedAt: new Date().toISOString(),
+    tabs: tabs.map((t) => ({ name: t.name, character: t.state || {} }))
+  };
+  const name = sessionFileName();
+  download(name, new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  toast('Sessão salva: ' + tabs.length + ' ficha(s) em ' + name);
+}
+function importSessionFile(file) {
+  const rd = new FileReader();
+  rd.onload = () => {
+    let data = null;
+    try { data = JSON.parse(rd.result); } catch (e) { data = null; }
+    const list = data && Array.isArray(data.tabs) ? data.tabs : null;
+    if (!list) { /* não é sessão: tenta como ficha única */
+      const ch = data && typeof data === 'object' ? (data.character || data) : null;
+      if (!ch || Array.isArray(ch)) { toast('Arquivo de sessão inválido.', 'warn'); return; }
+      importCharacter(ch);
+      return;
+    }
+    persistNow();
+    let n = 0, usedBlank = false;
+    list.forEach((item) => {
+      const ch = item && (item.character || item.state || item);
+      if (!ch || typeof ch !== 'object' || Array.isArray(ch)) return;
+      const cur = currentTab();
+      if (!usedBlank && cur && isEmptyState(cur.state)) {
+        applyState(ch);
+        cur.state = snapshot();
+        cur.name = tabName(cur.state);
+        usedBlank = true;
+      } else {
+        openTab(ch);
+      }
+      n++;
+    });
+    renderTabs(); persistNow();
+    toast('Sessão restaurada: ' + n + ' ficha(s).');
+  };
+  rd.readAsText(file);
+}
+
+/* ---------------- Ligação de eventos ---------------- */
+function wire() {
+  /* Botão único de modo */
+  $('#modeToggle').addEventListener('click', () => {
+    const next = mode === 'edit' ? 'view' : 'edit';
+    setMode(next);
+    toast(next === 'edit'
+      ? 'Modo edição: tudo pode ser editado.'
+      : 'Modo visualização: apenas HP, PD, consequências, extras e anotações.');
+  });
+
+  /* Painel de arquivos */
+  $('#btnBackup').addEventListener('click', backupJSON);
+  $('#btnImportJson').addEventListener('click', () => $('#fileJson').click());
+  $('#btnPrint').addEventListener('click', () => window.print());
+  /* Vários arquivos de uma vez: cada um abre em sua própria aba */
+  $('#fileJson').addEventListener('change', (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+    files.forEach((f) => importJSONFile(f));
+  });
+  /* Sessão completa: todas as abas num arquivo só */
+  $('#btnSaveSession').addEventListener('click', exportSession);
+  $('#btnOpenSession').addEventListener('click', () => $('#fileSession').click());
+  $('#fileSession').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) importSessionFile(f);
+  });
+
+  /* Nova ficha = nova aba em branco (a atual continua aberta) */
+  $('#btnNew').addEventListener('click', () => {
+    persistNow();
+    const cur = currentTab();
+    if (cur && isEmptyState(cur.state)) { toast('Esta aba já está em branco — preencha ou abra outro JSON.'); return; }
+    openTab({});
+    toast('Nova aba em branco.');
+  });
+
+  /* O nome do personagem vira o nome da aba, ao vivo */
+  $('#fName').addEventListener('input', () => {
+    const t = currentTab(); if (!t) return;
+    t.name = tabName({ name: $('#fName').value });
+    setTabLabel(t);
+    scheduleSave();
+  });
+
+  /* Foto */
+  $('#photoFrame').addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('#btnRemovePhoto')) return; // segurança extra
+    if (mode !== 'edit') { toast('Volte ao modo Edição para alterar a foto.'); return; }
+    $('#filePhoto').click();
+  });
+  $('#photoFrame').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#photoFrame').click(); }
+  });
+  $('#filePhoto').addEventListener('change', (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    e.target.value = '';
+    if (!/^image\//.test(f.type)) { toast('Escolha um arquivo de imagem.'); return; }
+    /* Reduz a foto antes de guardar: foto de celular inteira estoura a cota
+       de 5 MB do navegador e derrubava o autosave de todas as abas. */
+    shrinkImage(f, 640, (dataUrl) => {
+      if (!dataUrl) { toast('Não consegui ler esta imagem.', 'warn'); return; }
+      photo.data = dataUrl;
+      photo.visible = true;
+      renderPhoto(); scheduleSave();
+      toast('Foto atualizada.');
+    });
+  });
+  $('#btnRemovePhoto').addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    photo.data = null; photo.visible = false;
+    renderPhoto(); scheduleSave();
+    toast('Foto removida — o layout se reorganizou.');
+  });
+  $('#btnAddPhoto').addEventListener('click', () => {
+    photo.visible = true; renderPhoto(); scheduleSave();
+    if (!photo.data) $('#photoFrame').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  /* Pontos de Destino */
+  $('#pdMinus').addEventListener('click', () => {
+    if (pd.cur > 0) { pd.cur--; renderPD(); scheduleSave(); }
+  });
+  $('#pdPlus').addEventListener('click', () => {
+    if (pd.cur < pd.total) { pd.cur++; renderPD(); scheduleSave(); }
+  });
+
+  /* HP */
+  $('#btnDmg').addEventListener('click', applyDamage);
+  $('#btnHeal').addEventListener('click', applyHeal);
+  $('#dmgIn').addEventListener('input', updateDmgPreview);
+  $('#dmgIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') applyDamage(); });
+  $('#healIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') applyHeal(); });
+  $('#hpCur').addEventListener('change', clampHP);
+  $('#hpTot').addEventListener('change', () => { clampHP(); scheduleSave(); });
+
+  /* Nível: além de limitar 1–20, libera blocos na grade de perícias */
+  $('#fLevel').addEventListener('change', () => {
+    const oldV = parseInt($('#fLevel').value, 10) || 1;
+    let v = parseInt($('#fLevel').value, 10) || 1;
+    v = Math.max(1, Math.min(20, v));
+    $('#fLevel').value = v;
+    computeLocks(); scheduleSave();
+    const d = skillCapacity(v) - skillCapacity(oldV);
+    if (d > 0) toast('Nível ' + v + ': +' + d + ' vaga(s) livre(s) — ' + skillCapacity(v) + ' perícias no total. Use em qualquer bloco com apoio.');
+    else if (d < 0) toast('Nível ' + v + ': blocos além do limite voltam a ficar bloqueados (perícias escritas permanecem).');
+  });
+
+  /* Consequências: adicionar, excluir e normalizar multiplicadores */
+  $('#btnAddConseq').addEventListener('click', () => {
+    const box = $('#conseqList');
+    const row = conseqRow(box.children.length + 1, { mult: 1, text: '' });
+    box.appendChild(row);
+    renumberConseqs();
+    autoGrow($('textarea', row));
+    scheduleSave();
+    $('textarea', row).focus();
+    toast('Linha ' + box.children.length + ' adicionada.');
+  });
+  $('#conseqList').addEventListener('click', (e) => {
+    const btn = e.target.closest && e.target.closest('.conseq-del');
+    if (!btn) return;
+    btn.closest('.conseq').remove();
+    renumberConseqs();
+    scheduleSave();
+    toast('Consequência removida.');
+  });
+  $('#conseqList').addEventListener('change', (e) => {
+    if (e.target.matches && e.target.matches('.c-apply input')) {
+      /* Caixinha "dano": muda o visual da linha e refaz a conta do preview */
+      e.target.closest('.conseq').classList.toggle('on', e.target.checked);
+      updateDmgPreview();
+      scheduleSave();
+      return;
+    }
+    if (e.target.matches && e.target.matches('.mult input')) {
+      e.target.value = clampMult(e.target.value).toFixed(1);
+      updateDmgPreview();
+      scheduleSave();
+    }
+  });
+  /* Digitar numa consequência atualiza o preview do dano */
+  $('#conseqList').addEventListener('input', () => { updateDmgPreview(); });
+
+  /* Auto-grow + autosave globais */
+  document.addEventListener('input', (e) => {
+    if (e.target.tagName === 'TEXTAREA') autoGrow(e.target);
+    if (e.target.closest && e.target.closest('#sheet')) scheduleSave();
+  });
+  let rz = null;
+  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(growAll, 180); });
+}
+
+/* ---------------- Restauração das abas no localStorage ----------------
+   1) Se existe a lista de abas (formato novo), recarrega todas e a ativa.
+   2) Senão, migra o rascunho antigo (chave única) para a primeira aba. */
+function restoreSession() {
+  let meta = null;
+  try { meta = JSON.parse(localStorage.getItem(LS_META) || 'null'); } catch (e) { meta = null; }
+
+  if (meta && Array.isArray(meta.tabs) && meta.tabs.length) {
+    meta.tabs.forEach((m) => {
+      if (!m || !m.id) return;
+      let st = null;
+      try { st = JSON.parse(localStorage.getItem(LS_TAB + m.id) || 'null'); } catch (e) { st = null; }
+      if (st && st.character) st = st.character;
+      tabs.push({ id: m.id, name: m.name || 'Sem nome', state: st || null });
+    });
+    activeTabId = tabs.some((t) => t.id === meta.activeId) ? meta.activeId : tabs[0].id;
+  } else {
+    let old = null;
+    try { old = JSON.parse(localStorage.getItem(LS_OLD) || 'null'); } catch (e) { old = null; }
+    if (old && old.character) old = old.character;
+    const t = { id: newId(), name: 'Sem nome', state: old || null };
+    tabs.push(t);
+    activeTabId = t.id;
+  }
+
+  applyState(currentTab().state || {});
+  const t = currentTab();
+  t.state = snapshot();
+  t.name = tabName(t.state);
+  renderTabs();
+}
+
+/* ---------------- Inicialização ---------------- */
+/* Com o servidor local (http://localhost), o service worker guarda a página
+   no cache: depois da primeira abertura ela abre mesmo com o servidor desligado. */
+function registerSW() {
+  if (!('serviceWorker' in navigator)) return;
+  if (!/^https?:$/.test(location.protocol)) return; // file:// não registra SW
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+function init() {
+  buildSkills();
+  wire();
+  wireTabs();
+  restoreSession();
+  setMode('edit');
+  renderPD();
+  growAll();
+  computeLocks();
+  renderTabs();
+  renderPD();
+  growAll();
+  computeLocks();
+  if (!storageOK()) storageWarn();
+  registerSW();
+  toast('Abas no topo: use + para abrir outra ficha. O rascunho é salvo neste navegador.');
+}
+document.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>
