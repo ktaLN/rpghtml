@@ -379,31 +379,13 @@ body.view-mode .edit-only{display:none!important}
     <span class="tb-sep" aria-hidden="true"></span>
 
     <div class="file-ops">
-      <button class="tb-btn" id="btnBackup" type="button" title="Baixar agora um snapshot .json com o nome do personagem (ex.: Alana Corvo Ficha RPG.json)">
+      <button class="tb-btn primary" id="btnBackup" type="button" title="Baixar esta ficha num arquivo .json, com o nome do personagem (ex.: Keyla Ficha RPG.json)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><path d="M17 21v-8H7v8"></path><path d="M7 3v5h8"></path></svg>
-        Backup
+        Baixar Json
       </button>
-      <button class="tb-btn" id="btnImportJson" type="button" title="Abrir um ou mais .json — cada ficha numa aba nova (ou nesta, se ela estiver em branco)">
+      <button class="tb-btn primary" id="btnImportJson" type="button" title="Abrir um arquivo .json de ficha nesta aba">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14V4"></path><path d="m8 8 4-4 4 4"></path><path d="M4 18v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1"></path></svg>
-        Importar JSON
-      </button>
-      <button class="tb-btn" id="btnPrint" type="button" title="Imprimir a ficha da aba atual — sai só a página 1, sem abas, barra de botões e anotações">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"></path><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
-        Imprimir
-      </button>
-      <span class="tb-sep" aria-hidden="true"></span>
-      <button class="tb-btn" id="btnSaveSession" type="button" title="Baixar TODAS as abas num único arquivo de sessão (.json)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h11l5 5v11H4z"></path><path d="M8 4v5h7"></path><path d="M8 20v-5h8v5"></path></svg>
-        Salvar sessão
-      </button>
-      <button class="tb-btn" id="btnOpenSession" type="button" title="Restaurar um arquivo de sessão com todas as abas de uma vez">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z"></path><path d="M12 12v6"></path><path d="M9 15h6"></path></svg>
-        Abrir sessão
-      </button>
-      <span class="tb-sep" aria-hidden="true"></span>
-      <button class="tb-btn" id="btnNew" type="button" title="Abrir uma ficha nova em branco em outra aba">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><path d="M14 3v6h6"></path><path d="M12 13v6"></path><path d="M9 16h6"></path></svg>
-        Nova ficha
+        Abrir Json
       </button>
     </div>
   </header>
@@ -579,7 +561,7 @@ body.view-mode .edit-only{display:none!important}
     </section>
 
     <footer class="sheet-foot edit-only">
-      <p><b>Abas:</b> cada aba é uma ficha independente — o <b>+</b> no topo abre outra, o <b>×</b> fecha, e o <b>Importar JSON</b> abre o arquivo numa aba nova. O rascunho fica salvo neste navegador, mas se o Android abrir o arquivo por um endereço temporário (content://) ele se perde: aí o seguro é <b>Salvar sessão</b> (baixa todas as abas num arquivo) e <b>Abrir sessão</b> (devolve todas de uma vez).</p>
+      <p><b>Abas:</b> cada aba é uma ficha independente — o <b>+</b> no topo abre outra e o <b>×</b> fecha (com confirmação). O <b>Abrir Json</b> carrega um arquivo de ficha e o <b>Baixar Json</b> salva esta ficha num arquivo. O rascunho fica salvo neste navegador, mas se o Android abrir o arquivo por um endereço temporário (content://) ele se perde: então baixe o JSON de vez em quando.</p>
       <p><b>Para durar:</b> abra pelo endereço <b>http://localhost:8080/Fichas%20m%C3%BAltiplas.html</b> (Termux: <b>bash /storage/emulated/0/Documents/OC/rpg/servir-fichas.sh</b>) e salve como favorito. Depois da primeira abertura ele funciona até com o servidor desligado. O Android não deixa o Chrome abrir HTML por <b>file://</b> nesta versão, por isso o servidor local.</p>
     </footer>
 
@@ -617,7 +599,7 @@ body.view-mode .edit-only{display:none!important}
    - Consequências dinâmicas: ×1.0–×2.5 por linha + caixinha "dano";
      o dano multiplica a SOMA ADITIVA dos × das linhas marcadas
      (total = 1 + Σ(×−1); o total pode passar de 2,5, o × individual não)
-   - Backup (com nome do personagem) / Importar JSON (abre em aba nova)
+   - Baixar Json (com nome do personagem) / Abrir Json (carrega o arquivo nesta aba)
    - Botão único alterna Modo Edição x Visualização (dicas só na edição)
    ===================================================================== */
 
@@ -816,10 +798,10 @@ function storageWarn(msg) {
   const el = $('#storageWarn'); if (!el) return;
   el.hidden = false;
   el.innerHTML = '<b>O navegador não está guardando o rascunho.</b> ' + (msg ||
-    'Ao fechar ou recarregar, as abas somem. Use <b>Salvar sessão</b> antes de sair e <b>Abrir sessão</b> ao voltar — ou abra o arquivo por um endereço file:// (veja a dica no rodapé).');
+    'Ao fechar ou recarregar, as abas somem. Use <b>Baixar Json</b> antes de sair e <b>Abrir Json</b> ao voltar — ou abra o arquivo por um endereço file:// (veja a dica no rodapé).');
   if (!storageWarnedOnce) {
     storageWarnedOnce = true;
-    toast('Sem memória local neste navegador — use Salvar sessão.', 'warn');
+    toast('Sem memória local neste navegador — baixe o JSON antes de sair.', 'warn');
   }
 }
 /* Teste rápido de escrita/leitura do localStorage */
@@ -898,6 +880,8 @@ function closeTab(id) {
   if (tabs.length <= 1) { toast('Deixe pelo menos uma aba aberta.', 'warn'); return; }
   const i = tabs.findIndex((t) => t.id === id);
   if (i < 0) return;
+  const alvo = tabs[i];
+  if (!window.confirm('Fechar a ficha "' + (alvo.name || 'Sem nome') + '"?\n\nO que não foi salvo em JSON se perde.')) return;
   const wasActive = id === activeTabId;
   if (wasActive) persistNow();
   tabs.splice(i, 1);
@@ -1400,8 +1384,8 @@ function importJSONFile(file) {
 }
 
 /* ---------------- Sessão completa (todas as abas num arquivo) ----------------
-   É a rede de segurança para quando o navegador joga a memória local fora:
-   "Salvar sessão" baixa tudo; "Abrir sessão" devolve todas as abas de uma vez. */
+   Mantida no arquivo, sem botão na barra: "Salvar sessão" baixaria todas as abas
+   e "Abrir sessão" devolveria todas de uma vez, se a barra voltar a ter o botão. */
 const SESSION_TYPE = 'fate-sheets-session';
 function sessionFileName() {
   const d = new Date();
@@ -1469,7 +1453,6 @@ function wire() {
   /* Painel de arquivos */
   $('#btnBackup').addEventListener('click', backupJSON);
   $('#btnImportJson').addEventListener('click', () => $('#fileJson').click());
-  $('#btnPrint').addEventListener('click', () => window.print());
   /* Vários arquivos de uma vez: cada um abre em sua própria aba */
   $('#fileJson').addEventListener('change', (e) => {
     const files = Array.from(e.target.files || []);
@@ -1477,22 +1460,11 @@ function wire() {
     if (!files.length) return;
     files.forEach((f) => importJSONFile(f));
   });
-  /* Sessão completa: todas as abas num arquivo só */
-  $('#btnSaveSession').addEventListener('click', exportSession);
-  $('#btnOpenSession').addEventListener('click', () => $('#fileSession').click());
+  /* Sessão completa (função mantida no arquivo, sem botão na barra) */
   $('#fileSession').addEventListener('change', (e) => {
     const f = e.target.files[0];
     e.target.value = '';
     if (f) importSessionFile(f);
-  });
-
-  /* Nova ficha = nova aba em branco (a atual continua aberta) */
-  $('#btnNew').addEventListener('click', () => {
-    persistNow();
-    const cur = currentTab();
-    if (cur && isEmptyState(cur.state)) { toast('Esta aba já está em branco — preencha ou abra outro JSON.'); return; }
-    openTab({});
-    toast('Nova aba em branco.');
   });
 
   /* O nome do personagem vira o nome da aba, ao vivo */
@@ -1529,6 +1501,7 @@ function wire() {
   $('#btnRemovePhoto').addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
+    if (!window.confirm('Remover a foto do personagem? Dá para adicionar de novo depois.')) return;
     photo.data = null; photo.visible = false;
     renderPhoto(); scheduleSave();
     toast('Foto removida — o layout se reorganizou.');
@@ -1581,6 +1554,7 @@ function wire() {
   $('#conseqList').addEventListener('click', (e) => {
     const btn = e.target.closest && e.target.closest('.conseq-del');
     if (!btn) return;
+    if (!window.confirm('Excluir esta consequência?')) return;
     btn.closest('.conseq').remove();
     renumberConseqs();
     scheduleSave();
