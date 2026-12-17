@@ -137,7 +137,7 @@ tr.lvl.sel td:first-child{color:var(--sig)}
 
 /* ---------- painel / índice ---------- */
 #scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:30}
-#sheet,#fsheet{
+#sheet{
   position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;flex-direction:column;
   max-height:84vh;max-height:84dvh;background:var(--surface);
   border-top:1px solid var(--rule2);border-radius:14px 14px 0 0;
@@ -145,10 +145,10 @@ tr.lvl.sel td:first-child{color:var(--sig)}
   box-shadow:0 -14px 44px rgba(0,0,0,.3);
 }
 .sheet-top{flex:none;display:flex;align-items:center;gap:4px;padding:8px 10px 6px;border-bottom:1px solid var(--rule)}
-#q,#fq{flex:1;min-width:0;height:44px;background:none;border:0;color:var(--ink);font:15px var(--sans);padding:0 4px}
-#q:focus,#fq:focus{outline:none}
-#q::placeholder,#fq::placeholder{color:var(--faint)}
-#list,#flist{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 12px}
+#q{flex:1;min-width:0;height:44px;background:none;border:0;color:var(--ink);font:15px var(--sans);padding:0 4px}
+#q:focus{outline:none}
+#q::placeholder{color:var(--faint)}
+#list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 12px}
 .row{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:10px 8px 10px 6px;background:none;border:0;border-bottom:1px solid var(--rule);text-align:left;color:var(--ink)}
 .row.on{box-shadow:inset 2px 0 0 var(--sig)}
 .row-n{flex:none;min-width:1.7em;font-size:.74em;color:var(--faint);font-variant-numeric:tabular-nums}
@@ -179,14 +179,14 @@ tr.lvl.sel td:first-child{color:var(--sig)}
   .page.inR .pin{animation:sr .16s ease-out}
   @keyframes sl{from{transform:translateX(16px);opacity:.35}to{transform:none;opacity:1}}
   @keyframes sr{from{transform:translateX(-16px);opacity:.35}to{transform:none;opacity:1}}
-  #sheet,#fsheet{animation:up .18s ease-out}
+  #sheet{animation:up .18s ease-out}
   @keyframes up{from{transform:translateY(26px);opacity:.5}to{transform:none;opacity:1}}
 }
 
 #print{display:none}
 @media print{
   body{display:block;height:auto;overflow:visible;background:#fff;color:#000}
-  #bar,#stage,#sheet,#fsheet,#scrim,#paste,#toast,#empty{display:none!important}
+  #bar,#stage,#sheet,#scrim,#paste,#toast,#empty{display:none!important}
   #print{display:block}
   #print *{color:#000!important;background:none!important}
   .pr-page{page-break-after:always;break-after:page;padding-bottom:10pt}
@@ -204,9 +204,6 @@ tr.lvl.sel td:first-child{color:var(--sig)}
   <button id="idx" aria-label="Abrir índice e busca">
     <span id="idxTitle">Pré-sessão</span>
   </button>
-  <button id="openFiles" class="tb" aria-label="Arquivos da campanha no disco">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-  </button>
   <button id="fdown" class="tb txt" aria-label="Diminuir letra">A−</button>
   <button id="fup" class="tb txt" aria-label="Aumentar letra">A+</button>
   <button id="search" class="tb" aria-label="Buscar">
@@ -219,9 +216,8 @@ tr.lvl.sel td:first-child{color:var(--sig)}
 
   <section id="empty" hidden>
     <div class="e-t">Pré-sessão</div>
-    <p>Abra um arquivo da campanha, escolha um <code>.md</code> do aparelho ou cole o Markdown. Cada bloco separado por <code>---</code> vira uma página.</p>
+    <p>Cole o Markdown da sessão ou abra um arquivo <code>.md</code>. Cada bloco separado por <code>---</code> vira uma página.</p>
     <div class="e-actions">
-      <button data-act="files">Ver arquivos do disco</button>
       <button data-act="paste">Colar Markdown</button>
       <button data-act="load">Abrir .md</button>
     </div>
@@ -259,19 +255,6 @@ tr.lvl.sel td:first-child{color:var(--sig)}
   </div>
 </section>
 
-<section id="fsheet" hidden role="dialog" aria-modal="true" aria-label="Arquivos da campanha">
-  <div class="sheet-top">
-    <input id="fq" type="search" placeholder="Filtrar arquivos" autocomplete="off" enterkeyhint="search" aria-label="Filtrar arquivos">
-    <button id="fclose" class="tb" aria-label="Fechar arquivos">×</button>
-  </div>
-  <div id="flist"></div>
-  <div class="sheet-foot">
-    <button data-act="reload" id="reloadBtn" hidden>Recarregar</button>
-    <button data-act="paste">Colar</button>
-    <button data-act="load">Abrir .md</button>
-  </div>
-</section>
-
 <section id="paste" hidden role="dialog" aria-modal="true" aria-label="Colar Markdown">
   <div class="pm-head">
     <span>Colar Markdown</span>
@@ -300,7 +283,7 @@ try{
   LS = window.localStorage;
 }catch(e){ LS = null; }
 
-var K = {raw:'pre.raw', fio:'pre.fio', ent:'pre.ent', prefs:'pre.prefs', src:'pre.src'};
+var K = {raw:'pre.raw', fio:'pre.fio', ent:'pre.ent', prefs:'pre.prefs'};
 var storageWarned = false;
 
 function sget(k){ try{ return LS ? LS.getItem(k) : null; }catch(e){ return null; } }
@@ -795,100 +778,7 @@ function openSheet(focusSearch){
 
 function closeSheet(){
   $('#sheet').hidden = true;
-  $('#fsheet').hidden = true;
   $('#scrim').hidden = true;
-}
-
-/* ===== arquivos do disco (só pelo servidor local; ver servidor.py) ===== */
-var CANFETCH = /^https?:$/.test(location.protocol);
-var DISK = {path:'', items:null, erro:''};
-
-function stamp(ms){
-  if (!ms) return '';
-  var d = new Date(ms), agora = new Date();
-  var p2 = function(v){ return v < 10 ? ('0'+v) : String(v); };
-  var hora = p2(d.getHours()) + 'h' + p2(d.getMinutes());
-  var dia = p2(d.getDate()) + '/' + p2(d.getMonth()+1);
-  var mesmo = function(a,b){ return a.toDateString() === b.toDateString(); };
-  if (mesmo(d, agora)) return 'hoje ' + hora;
-  var ontem = new Date(agora.getTime() - 86400000);
-  if (mesmo(d, ontem)) return 'ontem ' + hora;
-  if (d.getFullYear() === agora.getFullYear()) return dia + ' ' + hora;
-  return dia + '/' + d.getFullYear();
-}
-
-function renderFiles(){
-  var host = $('#flist');
-  if (!host) return;
-  var q = normalize(($('#fq') && $('#fq').value) || '');
-  var itens = DISK.items || [];
-  var html = '', n = 0;
-  itens.forEach(function(it){
-    if (q && normalize(it.name + ' ' + it.dir).indexOf(q) < 0) return;
-    n++;
-    var sub = (it.dir ? it.dir + ' · ' : '') + stamp(it.mtime);
-    html += '<button class="row' + (it.path === DISK.path ? ' on' : '') + '" data-path="' + esc(it.path) + '">' +
-      '<span class="row-box"><span class="row-t">' + esc(it.name.replace(/\.md$/i, '')) + '</span>' +
-      '<span class="row-sub">' + esc(sub) + '</span></span></button>';
-  });
-  if (!n) html = '<div class="list-empty">' +
-    (DISK.erro || (q ? 'Nada corresponde ao filtro.' : 'Nenhum arquivo .md nesta pasta.')) + '</div>';
-  host.innerHTML = html;
-  var rb = $('#reloadBtn');
-  if (rb) rb.hidden = !DISK.path;
-}
-
-function openFiles(){
-  closeSheet();
-  $('#fsheet').hidden = false;
-  $('#scrim').hidden = false;
-  DISK.erro = '';
-  if (DISK.items) renderFiles();
-  else $('#flist').innerHTML = '<div class="list-empty">Procurando os arquivos…</div>';
-
-  if (!CANFETCH){
-    if (!DISK.items){
-      DISK.items = [];
-      DISK.erro = 'Esta página não está no servidor local, então não alcanço a pasta. Use Colar ou Abrir .md.';
-      renderFiles();
-    }
-    return;
-  }
-
-  /* Relê a pasta a cada abertura: arquivo novo no disco aparece sem recarregar a página. */
-  fetch('/__ls', {cache:'no-store'}).then(function(r){
-    if (!r.ok) throw new Error('http ' + r.status);
-    return r.json();
-  }).then(function(lista){
-    DISK.items = Array.isArray(lista) ? lista : [];
-    renderFiles();
-  }).catch(function(){
-    if (DISK.items && DISK.items.length) return;
-    DISK.items = [];
-    DISK.erro = 'Não alcancei a pasta da campanha. Suba o servidor local (servir.sh) ou use Colar / Abrir .md.';
-    renderFiles();
-  });
-}
-
-function loadDisk(path, silencioso){
-  var url = path.split('/').map(encodeURIComponent).join('/');
-  fetch(url, {cache:'no-store'}).then(function(r){
-    if (!r.ok) throw new Error('http ' + r.status);
-    return r.text();
-  }).then(function(txt){
-    var antes = sget(K.raw) || '';
-    DISK.path = path;
-    sset(K.src, path);
-    /* Já é o mesmo texto em tela: não remonta nem volta pra página 1. */
-    if (silencioso && txt === antes){ renderFiles(); return; }
-    if (!applyRaw(txt, path.split('/').pop())) throw new Error('vazio');
-    if (silencioso) toast('Atualizado do disco: ' + path.split('/').pop());
-    else { closeSheet(); toast(path.split('/').pop()); }
-    renderFiles();
-  }).catch(function(){
-    if (silencioso) return;
-    toast('Não consegui abrir ' + path + '.');
-  });
 }
 
 /* ===== toast ===== */
@@ -931,9 +821,8 @@ function renderAll(){
 }
 
 function clearAll(){
-  sdel(K.raw); sdel(K.fio); sdel(K.ent); sdel(K.src);
+  sdel(K.raw); sdel(K.fio); sdel(K.ent);
   FIO = {}; ENT = {};
-  DISK.path = ''; DISK.items = null; DISK.erro = '';
   S.raw = ''; S.filename = ''; S.sections = []; S.pages = []; S.title = ''; S.idx = 0;
   S.prefs.page = 0;
   savePrefs();
@@ -973,17 +862,8 @@ function wire(){
   $('#fup').addEventListener('click', function(){ setFs(1); });
 
   $('#sheetClose').addEventListener('click', closeSheet);
-  $('#fclose').addEventListener('click', closeSheet);
   $('#scrim').addEventListener('click', closeSheet);
   $('#q').addEventListener('input', renderList);
-  $('#openFiles').addEventListener('click', openFiles);
-  $('#fq').addEventListener('input', renderFiles);
-
-  $('#flist').addEventListener('click', function(e){
-    var b = e.target.closest('[data-path]');
-    if (!b) return;
-    loadDisk(b.getAttribute('data-path'), false);
-  });
 
   $('#list').addEventListener('click', function(e){
     var b = e.target.closest('[data-go]');
@@ -999,8 +879,6 @@ function wire(){
     var act = a.getAttribute('data-act');
     if (act === 'paste') openPaste();
     else if (act === 'load'){ closeSheet(); $('#file').click(); }
-    else if (act === 'files') openFiles();
-    else if (act === 'reload'){ closeSheet(); if (DISK.path) loadDisk(DISK.path, false); }
     else if (act === 'clear'){
       $('#foot').hidden = true;
       $('#confirm').hidden = false;
@@ -1105,7 +983,7 @@ function wire(){
   document.addEventListener('keydown', function(e){
     if (e.key === 'Escape'){
       if (!$('#paste').hidden) closePaste();
-      else if (!$('#sheet').hidden || !$('#fsheet').hidden) closeSheet();
+      else if (!$('#sheet').hidden) closeSheet();
       return;
     }
     var tag = (e.target.tagName || '').toLowerCase();
@@ -1124,32 +1002,15 @@ function wire(){
 /* ===== início ===== */
 wire();
 
-function bootRaw(){
-  var saved = sget(K.raw);
-  if (saved && saved.trim()){
-    build(saved, '');
-    return true;
-  }
-  return false;
-}
-
-bootRaw();
-renderAll();
-
-/* Se o último arquivo veio do disco, recarrega em silêncio para pegar edições. */
-var ultimo = sget(K.src);
-if (CANFETCH && ultimo){
-  DISK.path = ultimo;
-  loadDisk(ultimo, true);
-  renderFiles();
+var saved = sget(K.raw);
+if (saved && saved.trim()){
+  build(saved, '');
+  renderAll();
+} else {
+  renderAll();
 }
 
 if (!LS) warnStorage();
-
-/* Offline: mesma lista do sw.js, como nas fichas e no sessao.html. */
-if ('serviceWorker' in navigator && CANFETCH){
-  navigator.serviceWorker.register('sw.js').catch(function(){});
-}
 })();
 </script>
 </body>
