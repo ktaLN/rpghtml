@@ -379,7 +379,7 @@ body.view-mode .edit-only{display:none!important}
     <span class="tb-sep" aria-hidden="true"></span>
 
     <div class="file-ops">
-      <button class="tb-btn primary" id="btnBackup" type="button" title="Baixar esta ficha num arquivo .json, com o nome do personagem (ex.: Keyla Ficha RPG.json)">
+      <button class="tb-btn primary" id="btnBackup" type="button" title="Salvar esta ficha num arquivo .json, com o nome do personagem (ex.: Keyla Ficha RPG.json). Abre o menu do Android para você escolher onde salvar.">Baixar Json
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><path d="M17 21v-8H7v8"></path><path d="M7 3v5h8"></path></svg>
         Baixar Json
       </button>
@@ -691,6 +691,19 @@ function download(filename, blob) {
   a.href = url; a.download = filename;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+/* Salvar em JSON no celular: o navegador do Android não abre seletor de pasta,
+   então usa o menu de compartilhar (Arquivos, Drive...) e só cai no download
+   direto se o aparelho não souber compartilhar arquivo.
+   Devolve 'share', 'cancel' ou null (não deu, use o download). */
+function shareSave(filename, blob) {
+  const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    return navigator.share({ files: [file], title: filename })
+      .then(() => 'share')
+      .catch((e) => (e && e.name === 'AbortError' ? 'cancel' : null));
+  }
+  return Promise.resolve(null);
 }
 /* Nome do arquivo: nome do personagem + "Ficha RPG" (ex.: "Alana Corvo Ficha RPG.json") */
 function backupName() {
@@ -1351,8 +1364,13 @@ function scheduleSave() {
 function backupJSON() {
   persistNow();
   const name = backupName();
-  download(name, new Blob([JSON.stringify(collectState(), null, 2)], { type: 'application/json' }));
-  toast('Backup baixado: ' + name);
+  const blob = new Blob([JSON.stringify(collectState(), null, 2)], { type: 'application/json' });
+  shareSave(name, blob).then((how) => {
+    if (how === 'share') { toast('Backup salvo: ' + name); return; }
+    if (how === 'cancel') return;
+    download(name, blob);
+    toast('Backup baixado: ' + name);
+  });
 }
 /* Importar abre o arquivo numa aba nova; se a aba atual estiver vazia,
    ele entra nela (evita encher a faixa de abas com folhas em branco). */
