@@ -1,8 +1,8 @@
 /* Offline dos apps locais servidos em http://127.0.0.1:8080.
    Página: rede primeiro (pega edições), cache como rede de segurança quando o servidor está desligado.
    O localStorage não é afetado: a origem continua sendo a mesma. */
-const CACHE = 'rpg-local-v5';
-const PAGES = ['./sessao.html', './Fichas%20m%C3%BAltiplas.html'];
+const CACHE = 'rpg-local-v6';
+const PAGES = ['./sessao.html', './Fichas%20m%C3%BAltiplas.html', './Leitor%20pr%C3%A9%20sess%C3%A3o.html'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
