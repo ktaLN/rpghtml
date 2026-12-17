@@ -379,7 +379,7 @@ body.view-mode .edit-only{display:none!important}
     <span class="tb-sep" aria-hidden="true"></span>
 
     <div class="file-ops">
-      <button class="tb-btn primary" id="btnBackup" type="button" title="Baixar esta ficha num arquivo .json, com o nome do personagem (ex.: Keyla Ficha RPG.json)">
+      <button class="tb-btn primary" id="btnBackup" type="button" title="Baixar esta ficha num arquivo .json, com o nome do personagem e a data (ex.: Keyla Ficha RPG 2026-12-17 14h32.json)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><path d="M17 21v-8H7v8"></path><path d="M7 3v5h8"></path></svg>
         Baixar Json
       </button>
@@ -692,10 +692,16 @@ function download(filename, blob) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
-/* Nome do arquivo: nome do personagem + "Ficha RPG" (ex.: "Alana Corvo Ficha RPG.json") */
+/* Nome do arquivo: nome do personagem + "Ficha RPG" + data e hora,
+   para distinguir a versão atual das antigas
+   (ex.: "Alana Corvo Ficha RPG 2026-12-17 14h32.json") */
 function backupName() {
   const n = ($('#fName').value || '').trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ');
-  return ((n ? n + ' ' : '') + 'Ficha RPG') + '.json';
+  const d = new Date();
+  const p = (v) => String(v).padStart(2, '0');
+  const stamp = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) +
+                ' ' + p(d.getHours()) + 'h' + p(d.getMinutes());
+  return ((n ? n + ' ' : '') + 'Ficha RPG ' + stamp) + '.json';
 }
 function clampMult(v) {
   v = parseFloat(String(v).replace(',', '.'));
