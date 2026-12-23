@@ -78,6 +78,11 @@ strong{font-weight:650}
 .md-h{margin:1.5em 0 .5em;font-family:var(--serif);font-weight:600;line-height:1.25}
 .md-h.lv3{font-size:1.12em}
 .md-h.lv4{font-size:1em;font-style:italic;color:var(--dim)}
+details{margin:.55em 0;border:1px solid var(--rule);border-radius:6px;background:var(--surface);padding:.15em .7em .45em}
+summary{cursor:pointer;font-weight:600;padding:.35em 0;color:var(--ink)}
+summary::marker{color:var(--dim)}
+details[open] summary{border-bottom:1px solid var(--rule);margin-bottom:.4em}
+details p{margin:.35em 0}
 .meta{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px;font-size:.78em;color:var(--faint);font-variant-numeric:tabular-nums}
 .linkbtn{background:none;border:0;padding:8px 2px;color:var(--sig);font:inherit;font-size:1.15em}
 
@@ -377,6 +382,22 @@ function parseBlocks(lines){
       continue;
     }
 
+    var dm = /^<details(\s[^>]*)?>$/i.exec(line);
+    if (dm){
+      var inner = [], summary = '';
+      i++;
+      while (i < lines.length && !/^<\/details>\s*$/i.test(lines[i].trim())){
+        var il = lines[i].trim();
+        var sm = /^<summary>(.*)<\/summary>$/i.exec(il);
+        if (sm && !summary) summary = sm[1];
+        else inner.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      out.push({t:'details', summary: summary, blocks: parseBlocks(inner)});
+      continue;
+    }
+
     out.push({t:'p', text: line});
     i++;
   }
@@ -401,6 +422,7 @@ function blockHTML(b){
     case 'ul': return '<ul>'+b.items.map(function(x){ return '<li>'+inline(x)+'</li>'; }).join('')+'</ul>';
     case 'ol': return '<ol>'+b.items.map(function(x){ return '<li>'+inline(x)+'</li>'; }).join('')+'</ol>';
     case 'table': return tableHTML(b);
+    case 'details': return '<details><summary>'+inline(b.summary)+'</summary>'+b.blocks.map(blockHTML).join('')+'</details>';
     default: return '<p>'+inline(b.text)+'</p>';
   }
 }
@@ -421,7 +443,7 @@ function sectionKind(title){
   var n = normalize(title);
   if (!n) return '';
   if (n.indexOf('presencas') === 0) return 'pv';
-  if (n.indexOf('limitacoes ativas') >= 0) return 'limits';
+  if (n.indexOf('limitacoes') >= 0) return 'limits';
   if (n.indexOf('fio esperado') >= 0) return 'fio';
   if (n.indexOf('entradas na casa') >= 0) return 'anexo';
   if (n.indexOf('segredos pertinentes') >= 0) return 'gm';
@@ -451,6 +473,7 @@ function entStore(){ if (!ENT) ENT = jget(K.ent, {}) || {}; return ENT; }
 function weightOf(title, blocks){
   var n = title ? (title.length + 50) : 0;
   blocks.forEach(function(b){
+    if (b.t === 'details'){ n += weightOf('', b.blocks); return; }
     if (b.t === 'table'){
       b.head.forEach(function(c){ n += c.length; });
       b.rows.forEach(function(r){ r.forEach(function(c){ n += c.length; }); });
@@ -524,8 +547,12 @@ function build(raw, filename){
 
   var lines = S.raw.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').split('\n');
   var chunks = [], cur = [];
+  var depth = 0;
   lines.forEach(function(l){
-    if (/^\s*-{3,}\s*$/.test(l)){ chunks.push(cur); cur = []; }
+    var t = l.trim();
+    if (/^<details(\s[^>]*)?>$/i.test(t)) depth++;
+    else if (/^<\/details>$/i.test(t)) depth = Math.max(0, depth-1);
+    if (!depth && /^\s*-{3,}\s*$/.test(l)){ chunks.push(cur); cur = []; }
     else cur.push(l);
   });
   chunks.push(cur);
@@ -553,6 +580,7 @@ function collectItems(blocks){
   var out = [];
   blocks.forEach(function(b){
     if (b.t === 'ul' || b.t === 'ol') out = out.concat(b.items);
+    else if (b.t === 'details') out = out.concat(collectItems(b.blocks));
   });
   return out;
 }
