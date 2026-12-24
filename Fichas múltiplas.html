@@ -346,9 +346,50 @@ body.view-mode .edit-only{display:none!important}
      do beforeprint. min-height por família segura o visual das caixas vazias. */
   textarea{overflow:visible;field-sizing:content!important;height:auto!important;min-height:0!important;max-height:none!important}
 }
+
+/* ---------- Nuvem: portão de entrada, mestre, status ---------- */
+#tabbar{display:none!important}
+#whoami{font-size:12px;color:#e7e3d9;margin-left:8px;white-space:nowrap}
+body.gated #topstack, body.gated .wrap{display:none!important}
+#gate{position:fixed;inset:0;z-index:60;background:var(--bg);color:var(--ink);overflow:auto;display:flex;align-items:flex-start;justify-content:center;padding:calc(28px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom))}
+#gate[hidden]{display:none!important}
+.gate-card{width:100%;max-width:520px}
+.gate-logo{font:700 13px var(--sans);letter-spacing:.12em;color:var(--sig);margin-bottom:10px}
+.gate-card h1{font:600 26px/1.2 var(--serif);margin:0 0 6px}
+.gate-sub{color:var(--dim);margin:0 0 18px;font-size:14px}
+.gate-list{display:grid;gap:8px}
+.gate-item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:13px 14px;border:1px solid var(--rule);border-radius:10px;background:var(--surface);color:var(--ink)}
+.gate-item b{font:600 16px var(--serif)}
+.gate-item small{color:var(--dim);font-size:12px}
+.gate-item:active{border-color:var(--sig)}
+.gate-sec{font:600 11px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin:18px 0 8px}
+.gate-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.gate-btn{padding:10px 14px;border:1px solid var(--rule2);border-radius:9px;background:var(--surface);color:var(--ink);font:500 14px var(--sans)}
+.gate-btn.primary{background:var(--sig);border-color:var(--sig);color:#fff}
+.gate-btn.danger{color:var(--bad);border-color:var(--bad)}
+.gate-btn:disabled{opacity:.5}
+.gate-pass{margin-top:6px;padding:16px;border:1px solid var(--rule);border-radius:10px;background:var(--surface)}
+.gate-pass h2{font:600 19px var(--serif);margin:0 0 10px}
+.gate-pass input{width:100%;padding:11px 12px;border:1px solid var(--rule2);border-radius:9px;background:var(--bg);color:var(--ink);font:16px var(--sans);margin-bottom:10px}
+.gate-msg{color:var(--bad);font-size:13px;margin:8px 0 0;min-height:1em}
+.pw-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--rule)}
+.pw-row .pw-name{flex:1 1 120px;font:600 14px var(--serif)}
+.pw-row code{font:13px ui-monospace,monospace;background:var(--sig-soft);color:var(--ink);padding:3px 6px;border-radius:5px}
+.pw-row input{flex:1 1 120px;min-width:0;padding:7px 9px;border:1px solid var(--rule2);border-radius:8px;background:var(--bg);color:var(--ink);font:14px var(--sans)}
+#syncStatus{font-size:11px;color:#cfcfcf;margin-left:8px;white-space:nowrap}
 </style>
 </head>
-<body>
+<body class="gated">
+
+<!-- ================= PORTÃO: escolha de ficha + senha / mestre ================= -->
+<div id="gate" hidden>
+  <div class="gate-card">
+    <div class="gate-logo">FATE·MOD · MULTIPUNK</div>
+    <h1 id="gateTitle">Quem é você?</h1>
+    <p class="gate-sub" id="gateSub"></p>
+    <div id="gateBody"></div>
+  </div>
+</div>
 
 <!-- ================= ABAS + BARRA SUPERIOR ================= -->
 <div id="topstack">
@@ -362,8 +403,11 @@ body.view-mode .edit-only{display:none!important}
   <header id="toolbar">
     <div class="brand">
       <span class="logo">FATE·MOD</span>
-      <span class="sub">Fichas para o Mestre · Fate Modificado</span>
+      <span class="sub">Multipunk · Fate Modificado</span>
     </div>
+    <span id="whoami"></span>
+    <span id="syncStatus"></span>
+    <button class="tb-btn" id="btnSwitch" type="button" title="Trocar de ficha" style="width:auto;padding:0 10px;font-size:13px;font-weight:600">Fichas</button>
 
     <!-- Botão único: alterna entre Edição e Visualização -->
     <button class="tb-btn primary" id="modeToggle" type="button" aria-pressed="true" title="Alternar entre modo Edição e modo Visualização">
@@ -561,8 +605,7 @@ body.view-mode .edit-only{display:none!important}
     </section>
 
     <footer class="sheet-foot edit-only">
-      <p><b>Abas:</b> cada aba é uma ficha independente — o <b>+</b> no topo abre outra e o <b>×</b> fecha (com confirmação). O <b>Abrir Json</b> carrega um arquivo de ficha e o <b>Baixar Json</b> salva esta ficha num arquivo. O rascunho fica salvo neste navegador, mas se o Android abrir o arquivo por um endereço temporário (content://) ele se perde: então baixe o JSON de vez em quando.</p>
-      <p><b>Para durar:</b> abra pelo endereço <b>http://localhost:8080/Fichas%20m%C3%BAltiplas.html</b> (Termux: <b>bash /storage/emulated/0/Documents/OC/rpg/servir-fichas.sh</b>) e salve como favorito. Depois da primeira abertura ele funciona até com o servidor desligado. O Android não deixa o Chrome abrir HTML por <b>file://</b> nesta versão, por isso o servidor local.</p>
+      <p><b>Salvamento:</b> a ficha é salva automaticamente na nuvem, criptografada com a sua senha. O mestre vê as mudanças e você vê as dele: ao abrir a página, ela puxa a versão mais recente. Em caso de dúvida, <b>Baixar Json</b> guarda uma cópia no seu aparelho.</p>
     </footer>
 
     <!-- ===== Página 2 — Anotações livres (folha em branco) ===== -->
@@ -775,28 +818,18 @@ function saveMeta() {
     }));
   } catch (e) { /* cota cheia: ignora */ }
 }
-/* Grava a aba ativa no localStorage, já com o nome atualizado.
-   Se estourar a cota (foto grande), tenta de novo sem a foto e avisa. */
+/* Grava a aba ativa na nuvem (criptografada). O localStorage só guarda uma
+   cópia local leve, sem senha, como reserva se a rede cair no meio da edição. */
 function persistNow() {
+  if (!session || loadingSheet) return;
   const t = currentTab(); if (!t) return;
   t.state = snapshot();
   t.name = tabName(t.state);
-  try {
-    localStorage.setItem(LS_TAB + t.id, JSON.stringify(t.state));
-  } catch (e) {
-    let ok = false;
-    try {
-      const slim = JSON.parse(JSON.stringify(t.state));
-      if (slim.photo) slim.photo.data = null;
-      localStorage.setItem(LS_TAB + t.id, JSON.stringify(slim));
-      ok = true;
-    } catch (e2) { ok = false; }
-    storageWarn(ok
-      ? 'A ficha não caberia com a foto; ela foi gravada sem a imagem. Baixe um <b>Backup</b> para guardar a foto.'
-      : '');
-  }
   saveMeta();
   setTabLabel(t);
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  cloudSave();
 }
 /* Aviso fixo: este navegador/endereço não está guardando a memória local */
 let storageWarnedOnce = false;
@@ -824,7 +857,7 @@ function setTabLabel(t) {
   if (node) node.textContent = t.name;
   const btn = $('#tabList [data-tab-id="' + t.id + '"]');
   if (btn) btn.title = t.name;
-  if (t.id === activeTabId) document.title = t.name + ' — Fichas para o Mestre';
+  if (t.id === activeTabId) document.title = t.name + ' — Multipunk';
 }
 function renderTabs() {
   const list = $('#tabList');
@@ -853,7 +886,7 @@ function renderTabs() {
     list.appendChild(b);
   });
   const cur = currentTab();
-  if (cur) document.title = cur.name + ' — Fichas para o Mestre';
+  if (cur) document.title = cur.name + ' — Multipunk';
 }
 /* Cria uma aba (de estado vazio ou de um JSON importado) e a ativa */
 function openTab(state) {
@@ -1347,10 +1380,14 @@ function renderPhoto() {
   $('#btnRemovePhoto').hidden = !photo.visible;
 }
 
-/* ---------------- Salvamento automático (localStorage, uma chave por aba) ---------------- */
+/* ---------------- Salvamento automático (nuvem) ---------------- */
 function scheduleSave() {
+  if (!session || loadingSheet) return;
+  session.dirty = true;
+  session.editSeq = (session.editSeq || 0) + 1;
+  setSyncStatus('editando…');
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(persistNow, 400);
+  saveTimer = setTimeout(persistNow, 900);
 }
 
 /* ---------------- Exportações / Importações (JSON) ---------------- */
@@ -1360,20 +1397,25 @@ function backupJSON() {
   download(name, new Blob([JSON.stringify(collectState(), null, 2)], { type: 'application/json' }));
   toast('Backup baixado: ' + name);
 }
-/* Importar abre o arquivo numa aba nova; se a aba atual estiver vazia,
-   ele entra nela (evita encher a faixa de abas com folhas em branco). */
-function importCharacter(ch) {
-  persistNow();
-  const cur = currentTab();
-  if (cur && isEmptyState(cur.state)) {
+/* Importar ficha: só o mestre, e vira um NPC novo (PJ quem cria é pelo painel). */
+async function importCharacter(ch) {
+  if (!session || !session.master) { toast('Só o mestre importa fichas.', 'warn'); return; }
+  if (!ch || typeof ch !== 'object') return;
+  const name = String(ch.name || 'NPC').trim() || 'NPC';
+  const id = 'npc-' + slugify(name) + '-' + randToken(4);
+  try {
+    await dbPut('/meta/npcs/' + id, { id: id, name: name });
+    MP.npcs[id] = { id: id, name: name };
+    loadingSheet = true;
     applyState(ch);
-    cur.state = snapshot();
-    cur.name = tabName(cur.state);
-    renderTabs(); persistNow();
-    toast('Ficha importada nesta aba.');
-  } else {
-    openTab(ch);
-    toast('Ficha importada em uma nova aba.');
+    loadingSheet = false;
+    await openSession({ id: id, kind: 'npc', role: 'master', master: true, name: name, playerAes: null, lastKey: null }, snapshot());
+    persistNow();
+    toast('NPC importado: ' + name);
+  } catch (e) {
+    loadingSheet = false;
+    console.error(e);
+    toast('Não consegui importar: ' + e.message, 'warn');
   }
 }
 function importJSONFile(file) {
@@ -1458,7 +1500,11 @@ function wire() {
 
   /* Painel de arquivos */
   $('#btnBackup').addEventListener('click', backupJSON);
-  $('#btnImportJson').addEventListener('click', () => $('#fileJson').click());
+  $('#btnSwitch').addEventListener('click', switchButton);
+  $('#btnImportJson').addEventListener('click', () => {
+    if (!session || !session.master) { toast('Só o mestre importa fichas.', 'warn'); return; }
+    $('#fileJson').click();
+  });
   /* Vários arquivos de uma vez: cada um abre em sua própria aba */
   $('#fileJson').addEventListener('change', (e) => {
     const files = Array.from(e.target.files || []);
@@ -1592,39 +1638,481 @@ function wire() {
   window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(growAll, 180); });
 }
 
-/* ---------------- Restauração das abas no localStorage ----------------
-   1) Se existe a lista de abas (formato novo), recarrega todas e a ativa.
-   2) Senão, migra o rascunho antigo (chave única) para a primeira aba. */
-function restoreSession() {
-  let meta = null;
-  try { meta = JSON.parse(localStorage.getItem(LS_META) || 'null'); } catch (e) { meta = null; }
+/* =====================================================================
+   NUVEM — Firebase Realtime Database (plano grátis, sem cartão)
+   - Cada ficha é uma linha do tempo append-only de revisões criptografadas.
+   - PJ: criptografada com a senha do jogador (PBKDF2 + AES-GCM). O mestre
+     guarda a senha de cada PJ cifrada com a chave-mestre, para abrir e editar
+     qualquer ficha sem digitar senha.
+   - NPC: criptografado só com a chave-mestre; jogador não consegue abrir.
+   - A chave-mestre vive no endereço do mestre (#m=...) e fica só no aparelho
+     dele (localStorage). O site publicado não contém a chave.
+   ===================================================================== */
+const DB_URL = 'https://multipunk-fichas-default-rtdb.firebaseio.com';
+const PBKDF2_ITER = 120000;
+const MP = { master: false, masterKey: null, masterAes: null, metaPlayers: {}, npcs: {}, publicPlayers: {} };
+let session = null, loadingSheet = false, savingNow = false, pollTimer = null;
 
-  if (meta && Array.isArray(meta.tabs) && meta.tabs.length) {
-    meta.tabs.forEach((m) => {
-      if (!m || !m.id) return;
-      let st = null;
-      try { st = JSON.parse(localStorage.getItem(LS_TAB + m.id) || 'null'); } catch (e) { st = null; }
-      if (st && st.character) st = st.character;
-      tabs.push({ id: m.id, name: m.name || 'Sem nome', state: st || null });
-    });
-    activeTabId = tabs.some((t) => t.id === meta.activeId) ? meta.activeId : tabs[0].id;
-  } else {
-    let old = null;
-    try { old = JSON.parse(localStorage.getItem(LS_OLD) || 'null'); } catch (e) { old = null; }
-    if (old && old.character) old = old.character;
-    const t = { id: newId(), name: 'Sem nome', state: old || null };
-    tabs.push(t);
-    activeTabId = t.id;
-  }
-
-  applyState(currentTab().state || {});
-  const t = currentTab();
-  t.state = snapshot();
-  t.name = tabName(t.state);
-  renderTabs();
+const te = new TextEncoder(), td = new TextDecoder();
+function b64u(buf) {
+  let s = '';
+  const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function unb64u(s) {
+  s = String(s).replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  const bin = atob(s);
+  const b = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+  return b;
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function randBytes(n) { const b = new Uint8Array(n); crypto.getRandomValues(b); return b; }
+function randToken(n) { return b64u(randBytes(n)); }
+function slugify(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'npc';
+}
+async function aesImportRaw(bytes) {
+  return crypto.subtle.importKey('raw', bytes, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+async function derivePlayerKey(password, saltB64) {
+  const base = await crypto.subtle.importKey('raw', te.encode(String(password)), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: unb64u(saltB64), iterations: PBKDF2_ITER, hash: 'SHA-256' },
+    base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function encStr(str, key) {
+  const iv = randBytes(12);
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, te.encode(String(str)));
+  return b64u(iv) + '.' + b64u(ct);
+}
+async function decStr(str, key) {
+  try {
+    const parts = String(str).split('.');
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64u(parts[0]) }, key, unb64u(parts[1]));
+    return td.decode(pt);
+  } catch (e) { return null; }
+}
+async function encJson(obj, key) { return encStr(JSON.stringify(obj), key); }
+async function decJson(str, key) {
+  const s = await decStr(str, key);
+  if (s == null) return null;
+  try { return JSON.parse(s); } catch (e) { return null; }
 }
 
-/* ---------------- Inicialização ---------------- */
+async function dbGet(path) {
+  const r = await fetch(DB_URL + path + '.json', { cache: 'no-store' });
+  if (!r.ok) throw new Error('GET ' + path + ' ' + r.status);
+  return r.json();
+}
+async function dbPut(path, val) {
+  const r = await fetch(DB_URL + path + '.json', {
+    method: 'PUT', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify(val)
+  });
+  if (!r.ok) throw new Error((await r.text()) || ('PUT ' + r.status));
+}
+async function listRevs(id) {
+  const r = await fetch(DB_URL + '/revs/' + encodeURIComponent(id) + '.json?shallow=true', { cache: 'no-store' });
+  if (!r.ok) throw new Error('list ' + r.status);
+  const txt = await r.text();
+  if (!txt || txt === 'null') return [];
+  let j = null;
+  try { j = JSON.parse(txt); } catch (e) { return []; }
+  return j ? Object.keys(j).sort().reverse() : [];
+}
+async function findLatestDecrypt(id, key, field) {
+  const keys = await listRevs(id);
+  if (!keys.length) throw new Error('ficha ainda não tem conteúdo salvo');
+  for (const k of keys.slice(0, 8)) {
+    const rev = await dbGet('/revs/' + encodeURIComponent(id) + '/' + encodeURIComponent(k));
+    if (!rev || typeof rev[field] !== 'string') continue;
+    const sheet = await decJson(rev[field], key);
+    if (sheet && sheet.character) return { sheet: sheet, key: k, rev: rev };
+  }
+  throw new Error('não consegui abrir a ficha (senha errada ou trocada pelo mestre)');
+}
+async function refreshMeta() {
+  const [mp, mn, pub] = await Promise.all([
+    dbGet('/meta/players'), dbGet('/meta/npcs'), dbGet('/public/players')
+  ]);
+  MP.metaPlayers = mp || {};
+  MP.npcs = mn || {};
+  MP.publicPlayers = pub || {};
+}
+async function hydratePhoto(sheet) {
+  const ch = sheet && sheet.character;
+  const ph = ch && ch.photo;
+  if (!ph || !ph.data || typeof ph.data !== 'object' || !ph.data.blob) return null;
+  const ref = ph.data;
+  const blobStr = await dbGet('/blobs/' + encodeURIComponent(ref.blob));
+  const k = await aesImportRaw(unb64u(ref.key));
+  const parts = String(blobStr).split('.');
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64u(parts[0]) }, k, unb64u(parts[1]));
+  ph.data = td.decode(pt);
+  return { ref: ref, url: ph.data };
+}
+
+function hhmm(d) {
+  const p = (v) => String(v).padStart(2, '0');
+  return p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function setSyncStatus(txt) { const el = $('#syncStatus'); if (el) el.textContent = txt || ''; }
+
+/* ---------- Salvar na nuvem ---------- */
+function cloudSave() {
+  if (!session) return;
+  const s = session;
+  if (savingNow) { s.pendingSave = true; return; }
+  let sheet;
+  try { sheet = collectState(); } catch (e) { console.error(e); return; }
+  const seq = s.editSeq || 0;
+  savingNow = true;
+  s.pendingSave = false;
+  setSyncStatus('salvando…');
+  doCloudSave(s, sheet, seq).then(() => {
+    savingNow = false;
+    if (s.pendingSave) { s.pendingSave = false; if (session === s) cloudSave(); }
+  }).catch((err) => {
+    savingNow = false;
+    console.error(err);
+    if (session === s) {
+      s.dirty = true;
+      setSyncStatus('erro ao salvar');
+      toast('Não consegui salvar (' + err.message + '). Tentando de novo…', 'warn');
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(persistNow, 4000);
+    }
+  });
+}
+async function doCloudSave(s, sheet, seq) {
+  const ch = sheet.character || (sheet.character = {});
+  const ph = ch.photo || (ch.photo = {});
+  if (typeof ph.data === 'string' && ph.data) {
+    let ref = (s.photoUrl === ph.data && s.photoRef) ? s.photoRef : null;
+    if (!ref) {
+      const rawKey = randBytes(32);
+      const ik = await aesImportRaw(rawKey);
+      const iv = randBytes(12);
+      const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, ik, te.encode(ph.data));
+      const hb = new Uint8Array(await crypto.subtle.digest('SHA-256', ct));
+      let hash = '';
+      for (let i = 0; i < 12; i++) hash += hb[i].toString(16).padStart(2, '0');
+      await dbPut('/blobs/' + hash, b64u(iv) + '.' + b64u(ct));
+      ref = { blob: hash, key: b64u(rawKey) };
+      if (session === s) { s.photoRef = ref; s.photoUrl = ph.data; }
+    }
+    ph.data = ref;
+  } else if (ph.data == null) {
+    if (session === s) { s.photoRef = null; s.photoUrl = null; }
+  }
+  const at = Date.now();
+  const revKey = String(at).padStart(13, '0') + '-' + b64u(randBytes(3));
+  const rev = { v: 1, at: at, by: s.master ? 'master' : 'player' };
+  if (s.kind === 'pj') rev.enc = await encJson(sheet, s.playerAes);
+  else rev.menc = await encJson(sheet, MP.masterAes);
+  await dbPut('/revs/' + encodeURIComponent(s.id) + '/' + revKey, rev);
+  s.lastKey = revKey;
+  s.dirty = (s.editSeq || 0) !== seq;
+  if (session === s) setSyncStatus('salvo ' + hhmm(new Date(at)));
+}
+
+/* ---------- Abrir ficha / sessão ---------- */
+function emptyCharacter() { return {}; }
+async function openSession(sess, sheetOrChar) {
+  let sheet = sheetOrChar;
+  if (sheet && !sheet.character) sheet = { type: APP_TYPE, character: sheet };
+  session = sess;
+  session.photoRef = null; session.photoUrl = null;
+  session.saving = false; session.dirty = false; session.pendingSave = false;
+  session.editSeq = 0;
+  loadingSheet = true;
+  try {
+    if (sheet && sheet.character) {
+      const ph = await hydratePhoto(sheet);
+      if (ph) { session.photoRef = ph.ref; session.photoUrl = ph.url; }
+      applyState(sheet.character);
+    } else {
+      applyState(emptyCharacter());
+    }
+  } finally { loadingSheet = false; }
+  const t = { id: sess.id, name: sess.name, state: snapshot() };
+  tabs.length = 0; tabs.push(t); activeTabId = t.id;
+  t.name = tabName(t.state) || sess.name;
+  document.body.classList.remove('gated');
+  $('#gate').hidden = true;
+  $('#gateBody').innerHTML = '';
+  $('#btnImportJson').hidden = !sess.master;
+  $('#whoami').textContent = sess.master ? ('Mestre · ' + sess.name) : sess.name;
+  document.title = sess.name + ' — Multipunk';
+  renderTabs(); setMode('edit'); renderPD(); growAll(); computeLocks();
+  setSyncStatus(sess.lastKey ? 'sincronizado' : 'novo');
+  window.scrollTo(0, 0);
+}
+
+/* ---------- Sincronização ao vivo (consulta a cada 6 s) ---------- */
+function startPolling() {
+  clearInterval(pollTimer);
+  pollTimer = setInterval(pollRemote, 6000);
+}
+async function pollRemote() {
+  if (!session || document.visibilityState === 'hidden') return;
+  if (savingNow || session.dirty || saveTimer) return;
+  const s = session;
+  try {
+    const keys = await listRevs(s.id);
+    if (!keys.length) return;
+    const newest = keys[0];
+    if (session !== s || newest === s.lastKey || (s.lastKey && newest < s.lastKey)) return;
+    const rev = await dbGet('/revs/' + encodeURIComponent(s.id) + '/' + encodeURIComponent(newest));
+    if (!rev) return;
+    const field = s.kind === 'pj' ? 'enc' : 'menc';
+    const key = s.kind === 'pj' ? s.playerAes : MP.masterAes;
+    const sheet = await decJson(rev[field], key);
+    if (!sheet || !sheet.character) return;
+    if (session !== s || s.dirty || saveTimer || savingNow) return;
+    await openSession(Object.assign({}, s, { lastKey: newest }), sheet);
+    toast('Ficha atualizada por ' + (rev.by === 'master' ? 'outro editor (mestre)' : 'outro editor') + '.');
+  } catch (e) { /* rede oscilou: tenta no próximo ciclo */ }
+}
+
+/* ---------- Portão: escolha de personagem / mestre ---------- */
+function showGate() {
+  clearInterval(pollTimer);
+  document.body.classList.add('gated');
+  $('#gate').hidden = false;
+  $('#gateBody').innerHTML = '';
+}
+function showServerOffline() {
+  showGate();
+  $('#gateTitle').textContent = 'Sem conexão';
+  $('#gateSub').textContent = 'Não consegui falar com o servidor. Verifique a internet e recarregue a página.';
+}
+function showPlayerGate() {
+  MP.master = false;
+  showGate();
+  $('#gateTitle').textContent = 'Quem é você?';
+  $('#gateSub').textContent = 'Escolha seu personagem e digite a senha.';
+  const list = Object.entries(MP.publicPlayers || {})
+    .sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
+  if (!list.length) {
+    $('#gateSub').textContent = 'Nenhum personagem cadastrado ainda.';
+    return;
+  }
+  const box = document.createElement('div'); box.className = 'gate-list';
+  list.forEach(([id, p]) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'gate-item';
+    b.innerHTML = '<b>' + esc(p.name || id) + '</b><small>entrar</small>';
+    b.addEventListener('click', () => showPassForm(id, p.name || id));
+    box.appendChild(b);
+  });
+  $('#gateBody').appendChild(box);
+}
+function showPassForm(id, name) {
+  $('#gateTitle').textContent = name;
+  $('#gateSub').textContent = 'Digite a senha do personagem.';
+  const body = $('#gateBody'); body.innerHTML = '';
+  const wrap = document.createElement('div'); wrap.className = 'gate-pass';
+  wrap.innerHTML =
+    '<h2>' + esc(name) + '</h2>' +
+    '<input id="gatePassInput" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Senha" aria-label="Senha">' +
+    '<div class="gate-row"><button class="gate-btn primary" id="gateEnter" type="button">Entrar</button>' +
+    '<button class="gate-btn" id="gateBack" type="button">Voltar</button></div>' +
+    '<p class="gate-msg" id="gateMsg"></p>';
+  body.appendChild(wrap);
+  const inp = $('#gatePassInput');
+  setTimeout(() => { try { inp.focus(); } catch (e) {} }, 50);
+  const go = async () => {
+    const p = inp.value;
+    if (!p) { $('#gateMsg').textContent = 'Digite a senha.'; return; }
+    const btn = $('#gateEnter');
+    btn.disabled = true; $('#gateMsg').textContent = 'Abrindo…';
+    try {
+      const meta = MP.metaPlayers[id];
+      if (!meta) throw new Error('personagem não encontrado');
+      const key = await derivePlayerKey(p, meta.salt);
+      const r = await findLatestDecrypt(id, key, 'enc');
+      await openSession({ id: id, kind: 'pj', role: 'player', master: false, name: meta.name || name, playerAes: key, salt: meta.salt, password: p, lastKey: r.key }, r.sheet);
+      startPolling();
+    } catch (e) {
+      $('#gateMsg').textContent = e && e.message ? e.message : 'Senha incorreta.';
+      btn.disabled = false;
+      try { inp.select(); } catch (_) {}
+    }
+  };
+  $('#gateEnter').addEventListener('click', go);
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  $('#gateBack').addEventListener('click', showPlayerGate);
+}
+function showMasterGate() {
+  MP.master = true;
+  showGate();
+  $('#gateTitle').textContent = 'Painel do mestre';
+  $('#gateSub').textContent = 'Abra qualquer ficha sem senha. Os NPCs só aparecem aqui.';
+  const body = $('#gateBody');
+  const pjs = Object.entries(MP.metaPlayers || {})
+    .sort((a, b) => {
+      const oa = (MP.publicPlayers[a[0]] || {}).order, ob = (MP.publicPlayers[b[0]] || {}).order;
+      return (oa === undefined ? 50 : oa) - (ob === undefined ? 50 : ob);
+    });
+  const secPj = document.createElement('div'); secPj.className = 'gate-sec'; secPj.textContent = 'Personagens dos jogadores';
+  body.appendChild(secPj);
+  const listPj = document.createElement('div'); listPj.className = 'gate-list';
+  pjs.forEach(([id, m]) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'gate-item';
+    b.innerHTML = '<b>' + esc(m.name || id) + '</b><small>abrir sem senha</small>';
+    b.addEventListener('click', () => openForMaster(id, 'pj'));
+    listPj.appendChild(b);
+  });
+  body.appendChild(listPj);
+
+  const secNpc = document.createElement('div'); secNpc.className = 'gate-sec'; secNpc.textContent = 'NPCs';
+  body.appendChild(secNpc);
+  const listNpc = document.createElement('div'); listNpc.className = 'gate-list';
+  const npcs = Object.entries(MP.npcs || {}).sort((a, b) => String(a[1].name || '').localeCompare(String(b[1].name || ''), 'pt-BR'));
+  npcs.forEach(([id, n]) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'gate-item';
+    b.innerHTML = '<b>' + esc(n.name || id) + '</b><small>abrir</small>';
+    b.addEventListener('click', () => openForMaster(id, 'npc'));
+    listNpc.appendChild(b);
+  });
+  if (!npcs.length) {
+    const p = document.createElement('p'); p.className = 'gate-sub'; p.textContent = 'Nenhum NPC ainda.';
+    listNpc.appendChild(p);
+  }
+  body.appendChild(listNpc);
+
+  const row = document.createElement('div'); row.className = 'gate-row';
+  const bPw = document.createElement('button'); bPw.className = 'gate-btn'; bPw.type = 'button'; bPw.textContent = 'Senhas dos PJs';
+  bPw.addEventListener('click', showPasswordsPanel);
+  const bNew = document.createElement('button'); bNew.className = 'gate-btn primary'; bNew.type = 'button'; bNew.textContent = '+ Novo NPC';
+  bNew.addEventListener('click', newNpc);
+  const bImp = document.createElement('button'); bImp.className = 'gate-btn'; bImp.type = 'button'; bImp.textContent = 'Importar NPC (JSON)';
+  bImp.addEventListener('click', () => $('#fileJson').click());
+  const bOut = document.createElement('button'); bOut.className = 'gate-btn danger'; bOut.type = 'button'; bOut.textContent = 'Sair do mestre';
+  bOut.addEventListener('click', () => {
+    try { localStorage.removeItem('mp.master'); } catch (e) {}
+    MP.master = false; MP.masterKey = null; MP.masterAes = null;
+    refreshMeta().then(showPlayerGate).catch(showServerOffline);
+  });
+  row.append(bPw, bNew, bImp, bOut);
+  body.appendChild(row);
+}
+async function openForMaster(id, kind) {
+  try {
+    if (kind === 'pj') {
+      const m = MP.metaPlayers[id];
+      if (!m) throw new Error('não encontrado');
+      const pass = await decStr(m.pass, MP.masterAes);
+      if (pass == null) throw new Error('chave-mestre não decifra esta ficha');
+      const key = await derivePlayerKey(pass, m.salt);
+      const r = await findLatestDecrypt(id, key, 'enc');
+      await openSession({ id: id, kind: 'pj', role: 'master', master: true, name: m.name || id, playerAes: key, salt: m.salt, password: pass, lastKey: r.key }, r.sheet);
+    } else {
+      const r = await findLatestDecrypt(id, MP.masterAes, 'menc');
+      const nm = (MP.npcs[id] && MP.npcs[id].name) || id;
+      await openSession({ id: id, kind: 'npc', role: 'master', master: true, name: nm, playerAes: null, lastKey: r.key }, r.sheet);
+    }
+    startPolling();
+  } catch (e) {
+    console.error(e);
+    const sub = $('#gateSub');
+    if (sub) sub.textContent = 'Não consegui abrir: ' + e.message;
+    toast('Não consegui abrir: ' + e.message, 'warn');
+  }
+}
+async function newNpc() {
+  const name = (window.prompt('Nome do NPC:') || '').trim();
+  if (!name) return;
+  const id = 'npc-' + slugify(name) + '-' + randToken(4);
+  try {
+    await dbPut('/meta/npcs/' + encodeURIComponent(id), { id: id, name: name });
+    MP.npcs[id] = { id: id, name: name };
+    loadingSheet = true;
+    applyState({ name: name });
+    loadingSheet = false;
+    await openSession({ id: id, kind: 'npc', role: 'master', master: true, name: name, playerAes: null, lastKey: null }, snapshot());
+    startPolling();
+    persistNow();
+  } catch (e) {
+    loadingSheet = false;
+    console.error(e);
+    toast('Não consegui criar o NPC: ' + e.message, 'warn');
+  }
+}
+function showPasswordsPanel() {
+  $('#gateTitle').textContent = 'Senhas dos PJs';
+  $('#gateSub').textContent = 'Senha atual e troca. Trocar derruba quem estiver com a senha antiga.';
+  const body = $('#gateBody'); body.innerHTML = '';
+  Object.entries(MP.metaPlayers || {}).forEach(([id, m]) => {
+    const row = document.createElement('div'); row.className = 'pw-row';
+    row.innerHTML = '<span class="pw-name">' + esc(m.name || id) + '</span><code>…</code>' +
+      '<input type="text" autocapitalize="off" spellcheck="false" placeholder="nova senha" aria-label="Nova senha de ' + esc(m.name || id) + '">' +
+      '<button class="gate-btn" type="button">Trocar</button>';
+    body.appendChild(row);
+    const code = row.querySelector('code'), inp = row.querySelector('input'), btn = row.querySelector('button');
+    decStr(m.pass, MP.masterAes).then((p) => { code.textContent = p || '(?)'; }).catch(() => {});
+    btn.addEventListener('click', async () => {
+      const np = inp.value.trim();
+      if (np.length < 2) { toast('Senha curta demais.', 'warn'); return; }
+      btn.disabled = true;
+      try {
+        await changePlayerPassword(id, np);
+        code.textContent = np; inp.value = '';
+        toast('Senha de ' + (MP.metaPlayers[id].name || id) + ' trocada.');
+      } catch (e) {
+        console.error(e);
+        toast('Não consegui trocar: ' + e.message, 'warn');
+      }
+      btn.disabled = false;
+    });
+  });
+  const row = document.createElement('div'); row.className = 'gate-row';
+  const back = document.createElement('button'); back.type = 'button'; back.className = 'gate-btn'; back.textContent = 'Voltar';
+  back.addEventListener('click', showMasterGate);
+  row.appendChild(back); body.appendChild(row);
+}
+async function changePlayerPassword(id, newPass) {
+  const m = MP.metaPlayers[id];
+  if (!m) throw new Error('personagem não encontrado');
+  const oldPass = await decStr(m.pass, MP.masterAes);
+  const oldKey = await derivePlayerKey(oldPass, m.salt);
+  const r = await findLatestDecrypt(id, oldKey, 'enc');
+  const newSalt = b64u(randBytes(16));
+  const newKey = await derivePlayerKey(newPass, newSalt);
+  const at = Date.now();
+  const revKey = String(at).padStart(13, '0') + '-' + b64u(randBytes(3));
+  const rev = { v: 1, at: at, by: 'master', enc: await encJson(r.sheet, newKey) };
+  await dbPut('/revs/' + encodeURIComponent(id) + '/' + revKey, rev);
+  const upd = { id: id, name: m.name, salt: newSalt, pass: await encStr(newPass, MP.masterAes) };
+  await dbPut('/meta/players/' + encodeURIComponent(id), upd);
+  MP.metaPlayers[id] = upd;
+  if (session && session.id === id && session.kind === 'pj') {
+    session.playerAes = newKey; session.salt = newSalt; session.password = newPass;
+    session.lastKey = revKey; session.dirty = false;
+  }
+}
+
+/* ---------- Trocar de ficha ---------- */
+function switchButton() {
+  if (!session) return;
+  if (session.dirty) persistNow();
+  clearInterval(pollTimer);
+  session = null;
+  refreshMeta().then(() => {
+    if (MP.master) showMasterGate(); else showPlayerGate();
+  }).catch(showServerOffline);
+}
+
+/* ---------- Inicialização ---------- */
 /* Com o servidor local (http://localhost), o service worker guarda a página
    no cache: depois da primeira abertura ela abre mesmo com o servidor desligado. */
 function registerSW() {
@@ -1632,22 +2120,46 @@ function registerSW() {
   if (!/^https?:$/.test(location.protocol)) return; // file:// não registra SW
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+async function bootGate() {
+  let mk = null;
+  const hm = /(?:^#|&)m=([^&]+)/.exec(location.hash || '');
+  if (hm) {
+    mk = decodeURIComponent(hm[1]);
+    try { localStorage.setItem('mp.master', mk); } catch (e) {}
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  }
+  if (!mk) { try { mk = localStorage.getItem('mp.master'); } catch (e) {} }
+  if (mk) {
+    try {
+      const aes = await aesImportRaw(unb64u(mk));
+      await refreshMeta();
+      let ok = true;
+      const ids = Object.keys(MP.metaPlayers || {});
+      if (ids.length) ok = (await decStr(MP.metaPlayers[ids[0]].pass, aes)) != null;
+      if (!ok) throw new Error('chave-mestre inválida');
+      MP.master = true; MP.masterKey = mk; MP.masterAes = aes;
+      showMasterGate();
+      return;
+    } catch (e) {
+      console.warn(e);
+      MP.master = false; MP.masterKey = null; MP.masterAes = null;
+      try { localStorage.removeItem('mp.master'); } catch (_) {}
+    }
+  }
+  try { await refreshMeta(); } catch (e) { console.warn(e); showServerOffline(); return; }
+  showPlayerGate();
+}
 function init() {
   buildSkills();
   wire();
   wireTabs();
-  restoreSession();
   setMode('edit');
   renderPD();
   growAll();
   computeLocks();
   renderTabs();
-  renderPD();
-  growAll();
-  computeLocks();
-  if (!storageOK()) storageWarn();
   registerSW();
-  toast('Abas no topo: use + para abrir outra ficha. O rascunho é salvo neste navegador.');
+  bootGate();
 }
 document.addEventListener('DOMContentLoaded', init);
 </script>
