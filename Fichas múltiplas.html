@@ -351,31 +351,52 @@ body.view-mode .edit-only{display:none!important}
 #tabbar{display:none!important}
 #whoami{font-size:12px;color:#e7e3d9;margin-left:8px;white-space:nowrap}
 body.gated #topstack, body.gated .wrap{display:none!important}
-#gate{position:fixed;inset:0;z-index:60;background:var(--bg);color:var(--ink);overflow:auto;display:flex;align-items:flex-start;justify-content:center;padding:calc(28px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom))}
+#gate{position:fixed;inset:0;z-index:60;background:var(--page);color:var(--ink);overflow:auto;display:flex;align-items:flex-start;justify-content:center;padding:calc(28px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom))}
 #gate[hidden]{display:none!important}
 .gate-card{width:100%;max-width:520px}
-.gate-logo{font:700 13px var(--sans);letter-spacing:.12em;color:var(--sig);margin-bottom:10px}
-.gate-card h1{font:600 26px/1.2 var(--serif);margin:0 0 6px}
-.gate-sub{color:var(--dim);margin:0 0 18px;font-size:14px}
-.gate-list{display:grid;gap:8px}
-.gate-item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:13px 14px;border:1px solid var(--rule);border-radius:10px;background:var(--surface);color:var(--ink)}
-.gate-item b{font:600 16px var(--serif)}
-.gate-item small{color:var(--dim);font-size:12px}
-.gate-item:active{border-color:var(--sig)}
-.gate-sec{font:600 11px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin:18px 0 8px}
-.gate-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
-.gate-btn{padding:10px 14px;border:1px solid var(--rule2);border-radius:9px;background:var(--surface);color:var(--ink);font:500 14px var(--sans)}
-.gate-btn.primary{background:var(--sig);border-color:var(--sig);color:#fff}
-.gate-btn.danger{color:var(--bad);border-color:var(--bad)}
+.gate-logo{font:700 12px var(--f-body);letter-spacing:.12em;color:var(--muted);margin-bottom:10px}
+.gate-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 18px}
+.gate-head.left{justify-content:flex-start}
+.gate-head h1{font:700 28px/1.15 var(--f-body);margin:0}
+.gate-corner{background:none;border:1px solid transparent;border-radius:8px;padding:6px 9px;font:600 13px var(--f-body);color:var(--muted);cursor:pointer;line-height:1}
+.gate-corner:hover,.gate-corner:focus-visible{color:var(--ink);border-color:#c4c4c4;background:#fff;outline:none}
+.gate-gear{font-size:20px;padding:4px 8px}
+.gate-sub{color:var(--muted);margin:0 0 16px;font-size:14px}
+.gate-list{display:grid}
+.gate-pj{border-bottom:1px solid #d5d5d5}
+.gate-pj:first-child{border-top:1px solid #d5d5d5}
+.gate-pj-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:14px 4px;border:0;background:none;color:var(--ink);cursor:pointer;font:600 16px var(--f-body)}
+.gate-pj-row .arrow{color:var(--muted);font-weight:400;font-size:18px;transition:transform .12s}
+.gate-pj.open .gate-pj-row .arrow{transform:rotate(90deg)}
+.gate-pj-form{padding:0 0 14px}
+.gate-pj-form form{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.gate-pj-form input{flex:1 1 180px;min-width:0;padding:10px 11px;border:1px solid #b9b9b9;border-radius:8px;background:#fff;color:var(--ink);font:16px var(--f-body)}
+.gate-pj-form input:focus{outline:none;border-color:var(--ink)}
+.gate-msg{color:#b3261e;font-size:13px;margin:6px 0 0;flex:1 1 100%;min-height:0}
+.gate-msg:empty{display:none}
+.gate-btn{padding:10px 14px;border:1px solid #b9b9b9;border-radius:8px;background:#fff;color:var(--ink);font:600 14px var(--f-body);cursor:pointer}
+.gate-btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
+.gate-btn.danger{color:#b3261e;border-color:#b3261e}
 .gate-btn:disabled{opacity:.5}
-.gate-pass{margin-top:6px;padding:16px;border:1px solid var(--rule);border-radius:10px;background:var(--surface)}
-.gate-pass h2{font:600 19px var(--serif);margin:0 0 10px}
-.gate-pass input{width:100%;padding:11px 12px;border:1px solid var(--rule2);border-radius:9px;background:var(--bg);color:var(--ink);font:16px var(--sans);margin-bottom:10px}
-.gate-msg{color:var(--bad);font-size:13px;margin:8px 0 0;min-height:1em}
-.pw-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--rule)}
-.pw-row .pw-name{flex:1 1 120px;font:600 14px var(--serif)}
-.pw-row code{font:13px ui-monospace,monospace;background:var(--sig-soft);color:var(--ink);padding:3px 6px;border-radius:5px}
-.pw-row input{flex:1 1 120px;min-width:0;padding:7px 9px;border:1px solid var(--rule2);border-radius:8px;background:var(--bg);color:var(--ink);font:14px var(--sans)}
+.gate-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.gate-tabs{display:flex;gap:8px;margin:0 0 14px}
+.gate-tab{flex:1;padding:10px 12px;border:1px solid #c4c4c4;border-radius:8px;background:#fff;color:var(--muted);font:600 14px var(--f-body);cursor:pointer}
+.gate-tab.active{background:var(--ink);border-color:var(--ink);color:#fff}
+.gate-item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:14px 4px;border:0;border-bottom:1px solid #d5d5d5;background:none;color:var(--ink);cursor:pointer;font:600 16px var(--f-body)}
+.gate-list .gate-item:first-child{border-top:1px solid #d5d5d5}
+.gate-item .arrow{color:var(--muted);font-weight:400;font-size:18px}
+.gate-sec{font:700 11px var(--f-body);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:18px 0 6px}
+.gate-pass{margin-top:6px;padding:16px;border:1px solid #c4c4c4;border-radius:10px;background:#fff}
+.gate-pass .lbl{display:block;font:700 10px var(--f-body);letter-spacing:1.4px;text-transform:uppercase;color:var(--muted);margin:0 0 5px}
+.gate-pass input[type=password]{width:100%;padding:11px 12px;border:1px solid #b9b9b9;border-radius:8px;background:#fff;color:var(--ink);font:16px var(--f-body);margin-bottom:10px}
+.gate-pass input[type=password]:focus{outline:none;border-color:var(--ink)}
+.gate-keep{display:flex;align-items:center;gap:8px;font:400 14px var(--f-body);margin:0 0 12px;cursor:pointer}
+.gate-config-input{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.gate-config-input input{flex:1 1 160px;min-width:0;padding:10px 11px;border:1px solid #b9b9b9;border-radius:8px;background:#fff;color:var(--ink);font:15px var(--f-body)}
+.pw-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid #d5d5d5}
+.pw-row .pw-name{flex:1 1 110px;font:600 14px var(--f-body)}
+.pw-row code{font:13px ui-monospace,monospace;background:#ececec;padding:3px 6px;border-radius:5px}
+.pw-row input{flex:1 1 110px;min-width:0;padding:8px 9px;border:1px solid #b9b9b9;border-radius:8px;background:#fff;color:var(--ink);font:14px var(--f-body)}
 #syncStatus{font-size:11px;color:#cfcfcf;margin-left:8px;white-space:nowrap}
 </style>
 </head>
@@ -385,8 +406,7 @@ body.gated #topstack, body.gated .wrap{display:none!important}
 <div id="gate" hidden>
   <div class="gate-card">
     <div class="gate-logo">FATE·MOD · MULTIPUNK</div>
-    <h1 id="gateTitle">Quem é você?</h1>
-    <p class="gate-sub" id="gateSub"></p>
+    <div class="gate-head" id="gateHead"></div>
     <div id="gateBody"></div>
   </div>
 </div>
@@ -1399,7 +1419,7 @@ function backupJSON() {
 }
 /* Importar ficha: só o mestre, e vira um NPC novo (PJ quem cria é pelo painel). */
 async function importCharacter(ch) {
-  if (!session || !session.master) { toast('Só o mestre importa fichas.', 'warn'); return; }
+  if (!(session && session.master) && !MP.master) { toast('Só o mestre importa fichas.', 'warn'); return; }
   if (!ch || typeof ch !== 'object') return;
   const name = String(ch.name || 'NPC').trim() || 'NPC';
   const id = 'npc-' + slugify(name) + '-' + randToken(4);
@@ -1650,7 +1670,7 @@ function wire() {
    ===================================================================== */
 const DB_URL = 'https://multipunk-fichas-default-rtdb.firebaseio.com';
 const PBKDF2_ITER = 120000;
-const MP = { master: false, masterKey: null, masterAes: null, metaPlayers: {}, npcs: {}, publicPlayers: {} };
+const MP = { master: false, masterKey: null, masterAes: null, metaPlayers: {}, npcs: {}, publicPlayers: {}, masterMeta: null };
 let session = null, loadingSheet = false, savingNow = false, pollTimer = null;
 
 const te = new TextEncoder(), td = new TextDecoder();
@@ -1738,12 +1758,13 @@ async function findLatestDecrypt(id, key, field) {
   throw new Error('não consegui abrir a ficha (senha errada ou trocada pelo mestre)');
 }
 async function refreshMeta() {
-  const [mp, mn, pub] = await Promise.all([
-    dbGet('/meta/players'), dbGet('/meta/npcs'), dbGet('/public/players')
+  const [mp, mn, pub, mm] = await Promise.all([
+    dbGet('/meta/players'), dbGet('/meta/npcs'), dbGet('/public/players'), dbGet('/meta/master')
   ]);
   MP.metaPlayers = mp || {};
   MP.npcs = mn || {};
   MP.publicPlayers = pub || {};
+  MP.masterMeta = mm || null;
 }
 async function hydratePhoto(sheet) {
   const ch = sheet && sheet.character;
@@ -1881,130 +1902,272 @@ async function pollRemote() {
   } catch (e) { /* rede oscilou: tenta no próximo ciclo */ }
 }
 
-/* ---------- Portão: escolha de personagem / mestre ---------- */
+/* ---------- Portão: lista de Players / mestre / config ---------- */
 function showGate() {
   clearInterval(pollTimer);
   document.body.classList.add('gated');
   $('#gate').hidden = false;
+  $('#gateHead').className = 'gate-head';
+  $('#gateHead').innerHTML = '';
   $('#gateBody').innerHTML = '';
 }
 function showServerOffline() {
   showGate();
-  $('#gateTitle').textContent = 'Sem conexão';
-  $('#gateSub').textContent = 'Não consegui falar com o servidor. Verifique a internet e recarregue a página.';
+  $('#gateHead').innerHTML = '<h1>Sem conexão</h1>';
+  const p = document.createElement('p'); p.className = 'gate-sub';
+  p.textContent = 'Não consegui falar com o servidor. Verifique a internet e recarregue a página.';
+  $('#gateBody').appendChild(p);
 }
+function pjLastOpen() { try { return localStorage.getItem('mp.lastPj') || ''; } catch (e) { return ''; } }
+function pjSetLastOpen(id) { try { if (id) localStorage.setItem('mp.lastPj', id); else localStorage.removeItem('mp.lastPj'); } catch (e) {} }
+
 function showPlayerGate() {
   MP.master = false;
   showGate();
-  $('#gateTitle').textContent = 'Quem é você?';
-  $('#gateSub').textContent = 'Escolha seu personagem e digite a senha.';
+  $('#gateHead').innerHTML = '<h1>Players</h1><button type="button" class="gate-corner" id="gateMasterBtn">mestre</button>';
+  $('#gateMasterBtn').addEventListener('click', showMasterLogin);
   const list = Object.entries(MP.publicPlayers || {})
     .sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
+  const body = $('#gateBody');
   if (!list.length) {
-    $('#gateSub').textContent = 'Nenhum personagem cadastrado ainda.';
+    const p = document.createElement('p'); p.className = 'gate-sub'; p.textContent = 'Nenhum personagem cadastrado ainda.';
+    body.appendChild(p);
     return;
   }
   const box = document.createElement('div'); box.className = 'gate-list';
+  const items = {};
+  const openItem = (id, focus) => {
+    Object.keys(items).forEach((k) => {
+      const it = items[k];
+      const on = k === id;
+      it.el.classList.toggle('open', on);
+      it.form.hidden = !on;
+      it.row.setAttribute('aria-expanded', on ? 'true' : 'false');
+      if (!on) { it.msg.textContent = ''; it.inp.value = ''; }
+    });
+    if (id) {
+      pjSetLastOpen(id);
+      if (focus) setTimeout(() => { try { items[id].inp.focus(); } catch (e) {} }, 30);
+    }
+  };
   list.forEach(([id, p]) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'gate-item';
-    b.innerHTML = '<b>' + esc(p.name || id) + '</b><small>entrar</small>';
-    b.addEventListener('click', () => showPassForm(id, p.name || id));
-    box.appendChild(b);
+    const nm = p.name || id;
+    const el = document.createElement('div'); el.className = 'gate-pj'; el.dataset.id = id;
+    el.innerHTML =
+      '<button type="button" class="gate-pj-row" aria-expanded="false"><b>' + esc(nm) + '</b><span class="arrow" aria-hidden="true">›</span></button>' +
+      '<div class="gate-pj-form" hidden><form autocomplete="on" novalidate>' +
+      '<input type="text" name="username" value="' + esc(nm) + '" autocomplete="username" hidden>' +
+      '<input type="password" name="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Senha" aria-label="Senha de ' + esc(nm) + '">' +
+      '<button class="gate-btn primary" type="submit">Entrar</button>' +
+      '<p class="gate-msg" role="alert"></p>' +
+      '</form></div>';
+    const rowEl = el.querySelector('.gate-pj-row');
+    const formEl = el.querySelector('form');
+    const inp = el.querySelector('input[type="password"]');
+    const msg = el.querySelector('.gate-msg');
+    items[id] = { el: el, row: rowEl, form: el.querySelector('.gate-pj-form'), inp: inp, msg: msg };
+    rowEl.addEventListener('click', () => {
+      if (el.classList.contains('open')) { openItem(null); pjSetLastOpen(''); }
+      else openItem(id, true);
+    });
+    formEl.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const pass = inp.value;
+      if (!pass) { msg.textContent = 'Digite a senha.'; inp.focus(); return; }
+      const btn = formEl.querySelector('button[type="submit"]');
+      btn.disabled = true; msg.textContent = 'Abrindo…';
+      try {
+        const meta = MP.metaPlayers[id];
+        if (!meta) throw new Error('Personagem não encontrado.');
+        const key = await derivePlayerKey(pass, meta.salt);
+        const r = await findLatestDecrypt(id, key, 'enc');
+        await openSession({ id: id, kind: 'pj', role: 'player', master: false, name: meta.name || nm, playerAes: key, salt: meta.salt, password: pass, lastKey: r.key }, r.sheet);
+        startPolling();
+      } catch (e) {
+        const m = (e && e.message) ? e.message : '';
+        msg.textContent = (!m || /não consegui abrir|senha errada/i.test(m)) ? 'Senha incorreta.' : m;
+        btn.disabled = false;
+        try { inp.select(); } catch (_) {}
+      }
+    });
+    box.appendChild(el);
   });
-  $('#gateBody').appendChild(box);
+  body.appendChild(box);
+  const last = pjLastOpen();
+  if (last && items[last]) {
+    items[last].el.classList.add('open');
+    items[last].row.setAttribute('aria-expanded', 'true');
+    items[last].form.hidden = false;
+  }
 }
-function showPassForm(id, name) {
-  $('#gateTitle').textContent = name;
-  $('#gateSub').textContent = 'Digite a senha do personagem.';
-  const body = $('#gateBody'); body.innerHTML = '';
+
+function showMasterLogin() {
+  showGate();
+  $('#gateHead').innerHTML = '<h1>Mestre</h1>';
+  const body = $('#gateBody');
   const wrap = document.createElement('div'); wrap.className = 'gate-pass';
   wrap.innerHTML =
-    '<h2>' + esc(name) + '</h2>' +
-    '<input id="gatePassInput" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Senha" aria-label="Senha">' +
-    '<div class="gate-row"><button class="gate-btn primary" id="gateEnter" type="button">Entrar</button>' +
-    '<button class="gate-btn" id="gateBack" type="button">Voltar</button></div>' +
-    '<p class="gate-msg" id="gateMsg"></p>';
+    '<form id="masterLoginForm" autocomplete="on" novalidate>' +
+    '<label class="lbl" for="gateMasterPass">Senha do mestre</label>' +
+    '<input id="gateMasterPass" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Senha">' +
+    '<label class="gate-keep"><input id="gateMasterKeep" type="checkbox" checked> manter conectado</label>' +
+    '<div class="gate-row"><button class="gate-btn primary" id="gateMasterEnter" type="submit">Entrar</button>' +
+    '<button class="gate-btn" id="gateMasterBack" type="button">Voltar</button></div>' +
+    '<p class="gate-msg" id="gateMasterMsg" role="alert"></p>' +
+    '</form>';
   body.appendChild(wrap);
-  const inp = $('#gatePassInput');
+  const inp = $('#gateMasterPass');
   setTimeout(() => { try { inp.focus(); } catch (e) {} }, 50);
-  const go = async () => {
+  $('#gateMasterBack').addEventListener('click', showPlayerGate);
+  $('#masterLoginForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
     const p = inp.value;
-    if (!p) { $('#gateMsg').textContent = 'Digite a senha.'; return; }
-    const btn = $('#gateEnter');
-    btn.disabled = true; $('#gateMsg').textContent = 'Abrindo…';
+    const msg = $('#gateMasterMsg');
+    if (!p) { msg.textContent = 'Digite a senha.'; inp.focus(); return; }
+    const btn = $('#gateMasterEnter');
+    btn.disabled = true; msg.textContent = 'Abrindo…';
     try {
-      const meta = MP.metaPlayers[id];
-      if (!meta) throw new Error('personagem não encontrado');
-      const key = await derivePlayerKey(p, meta.salt);
-      const r = await findLatestDecrypt(id, key, 'enc');
-      await openSession({ id: id, kind: 'pj', role: 'player', master: false, name: meta.name || name, playerAes: key, salt: meta.salt, password: p, lastKey: r.key }, r.sheet);
-      startPolling();
+      const mk = await tryMasterLogin(p);
+      saveMasterSession(mk, $('#gateMasterKeep').checked);
+      showMasterGate();
     } catch (e) {
-      $('#gateMsg').textContent = e && e.message ? e.message : 'Senha incorreta.';
+      msg.textContent = (e && e.message) ? e.message : 'Senha incorreta.';
       btn.disabled = false;
       try { inp.select(); } catch (_) {}
     }
-  };
-  $('#gateEnter').addEventListener('click', go);
-  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
-  $('#gateBack').addEventListener('click', showPlayerGate);
+  });
+}
+async function tryMasterLogin(password) {
+  try { await refreshMeta(); } catch (e) { /* usa o que já tem */ }
+  const mm = MP.masterMeta;
+  if (!mm || !mm.salt || !mm.key) throw new Error('Senha do mestre não configurada.');
+  const k = await derivePlayerKey(password, mm.salt);
+  const mk = await decStr(mm.key, k);
+  if (!mk) throw new Error('Senha incorreta.');
+  const aes = await aesImportRaw(unb64u(mk));
+  MP.masterKey = mk; MP.masterAes = aes; MP.master = true;
+  return mk;
+}
+function saveMasterSession(mk, keep) {
+  try { localStorage.removeItem('mp.master'); sessionStorage.removeItem('mp.master'); } catch (e) {}
+  try { (keep ? localStorage : sessionStorage).setItem('mp.master', mk); } catch (e) {}
+}
+function clearMasterSession() {
+  try { localStorage.removeItem('mp.master'); sessionStorage.removeItem('mp.master'); } catch (e) {}
+  MP.master = false; MP.masterKey = null; MP.masterAes = null;
 }
 function showMasterGate() {
-  MP.master = true;
   showGate();
-  $('#gateTitle').textContent = 'Painel do mestre';
-  $('#gateSub').textContent = 'Abra qualquer ficha sem senha. Os NPCs só aparecem aqui.';
+  $('#gateHead').innerHTML = '<h1>Mestre</h1><button type="button" class="gate-corner gate-gear" id="gateGear" title="Configurações" aria-label="Configurações">⚙</button>';
+  $('#gateGear').addEventListener('click', showConfigPanel);
   const body = $('#gateBody');
-  const pjs = Object.entries(MP.metaPlayers || {})
-    .sort((a, b) => {
-      const oa = (MP.publicPlayers[a[0]] || {}).order, ob = (MP.publicPlayers[b[0]] || {}).order;
-      return (oa === undefined ? 50 : oa) - (ob === undefined ? 50 : ob);
-    });
-  const secPj = document.createElement('div'); secPj.className = 'gate-sec'; secPj.textContent = 'Personagens dos jogadores';
-  body.appendChild(secPj);
-  const listPj = document.createElement('div'); listPj.className = 'gate-list';
-  pjs.forEach(([id, m]) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'gate-item';
-    b.innerHTML = '<b>' + esc(m.name || id) + '</b><small>abrir sem senha</small>';
-    b.addEventListener('click', () => openForMaster(id, 'pj'));
-    listPj.appendChild(b);
+  const tabs = document.createElement('div'); tabs.className = 'gate-tabs'; tabs.setAttribute('role', 'tablist');
+  const tPj = document.createElement('button'); tPj.type = 'button'; tPj.className = 'gate-tab active'; tPj.textContent = 'Players';
+  const tNpc = document.createElement('button'); tNpc.type = 'button'; tNpc.className = 'gate-tab'; tNpc.textContent = 'NPCs';
+  tabs.append(tPj, tNpc); body.appendChild(tabs);
+  const listBox = document.createElement('div'); listBox.className = 'gate-list'; body.appendChild(listBox);
+  const pjs = Object.entries(MP.metaPlayers || {}).sort((a, b) => {
+    const oa = (MP.publicPlayers[a[0]] || {}).order, ob = (MP.publicPlayers[b[0]] || {}).order;
+    return (oa === undefined ? 50 : oa) - (ob === undefined ? 50 : ob);
   });
-  body.appendChild(listPj);
-
-  const secNpc = document.createElement('div'); secNpc.className = 'gate-sec'; secNpc.textContent = 'NPCs';
-  body.appendChild(secNpc);
-  const listNpc = document.createElement('div'); listNpc.className = 'gate-list';
   const npcs = Object.entries(MP.npcs || {}).sort((a, b) => String(a[1].name || '').localeCompare(String(b[1].name || ''), 'pt-BR'));
-  npcs.forEach(([id, n]) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'gate-item';
-    b.innerHTML = '<b>' + esc(n.name || id) + '</b><small>abrir</small>';
-    b.addEventListener('click', () => openForMaster(id, 'npc'));
-    listNpc.appendChild(b);
+  const draw = (kind) => {
+    tPj.classList.toggle('active', kind === 'pj');
+    tNpc.classList.toggle('active', kind === 'npc');
+    listBox.innerHTML = '';
+    const rows = kind === 'pj' ? pjs : npcs;
+    if (!rows.length) {
+      const p = document.createElement('p'); p.className = 'gate-sub';
+      p.textContent = kind === 'pj' ? 'Nenhum player ainda.' : 'Nenhum NPC ainda.';
+      listBox.appendChild(p); return;
+    }
+    rows.forEach(([id, m]) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'gate-item';
+      b.innerHTML = '<b>' + esc(m.name || id) + '</b><span class="arrow" aria-hidden="true">›</span>';
+      b.addEventListener('click', () => openForMaster(id, kind));
+      listBox.appendChild(b);
+    });
+  };
+  tPj.addEventListener('click', () => draw('pj'));
+  tNpc.addEventListener('click', () => draw('npc'));
+  draw('pj');
+}
+function showConfigPanel() {
+  showGate();
+  $('#gateHead').innerHTML = '<h1>Config</h1><button type="button" class="gate-corner gate-gear" id="gateGear" title="Voltar" aria-label="Voltar">⚙</button>';
+  $('#gateGear').addEventListener('click', showMasterGate);
+  const body = $('#gateBody');
+
+  const secM = document.createElement('div'); secM.className = 'gate-sec'; secM.textContent = 'Senha do mestre';
+  body.appendChild(secM);
+  const mRow = document.createElement('div'); mRow.className = 'gate-config-input';
+  mRow.innerHTML = '<input id="masterNewPass" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="nova senha do mestre" aria-label="Nova senha do mestre">' +
+    '<button class="gate-btn" id="masterChangeBtn" type="button">Trocar</button>';
+  body.appendChild(mRow);
+  const mMsg = document.createElement('p'); mMsg.className = 'gate-msg'; body.appendChild(mMsg);
+  mRow.querySelector('#masterChangeBtn').addEventListener('click', async () => {
+    const inp = mRow.querySelector('#masterNewPass');
+    const np = inp.value.trim();
+    if (np.length < 4) { mMsg.textContent = 'Senha curta demais (mínimo 4).'; return; }
+    const btn = mRow.querySelector('#masterChangeBtn'); btn.disabled = true;
+    try {
+      await changeMasterPassword(np);
+      inp.value = ''; mMsg.textContent = '';
+      toast('Senha do mestre trocada.');
+    } catch (e) { console.error(e); mMsg.textContent = 'Não consegui trocar: ' + e.message; }
+    btn.disabled = false;
   });
-  if (!npcs.length) {
-    const p = document.createElement('p'); p.className = 'gate-sub'; p.textContent = 'Nenhum NPC ainda.';
-    listNpc.appendChild(p);
-  }
-  body.appendChild(listNpc);
+
+  const secP = document.createElement('div'); secP.className = 'gate-sec'; secP.textContent = 'Senhas dos players';
+  body.appendChild(secP);
+  Object.entries(MP.metaPlayers || {}).sort((a, b) => {
+    const oa = (MP.publicPlayers[a[0]] || {}).order, ob = (MP.publicPlayers[b[0]] || {}).order;
+    return (oa === undefined ? 50 : oa) - (ob === undefined ? 50 : ob);
+  }).forEach(([id, m]) => {
+    const row = document.createElement('div'); row.className = 'pw-row';
+    row.innerHTML = '<span class="pw-name">' + esc(m.name || id) + '</span><code>…</code>' +
+      '<input type="text" autocapitalize="off" spellcheck="false" placeholder="nova senha" aria-label="Nova senha de ' + esc(m.name || id) + '">' +
+      '<button class="gate-btn" type="button">Trocar</button>';
+    body.appendChild(row);
+    const code = row.querySelector('code'), inp = row.querySelector('input'), btn = row.querySelector('button');
+    decStr(m.pass, MP.masterAes).then((p) => { code.textContent = p || '(?)'; }).catch(() => {});
+    btn.addEventListener('click', async () => {
+      const np = inp.value.trim();
+      if (np.length < 2) { toast('Senha curta demais.', 'warn'); return; }
+      btn.disabled = true;
+      try {
+        await changePlayerPassword(id, np);
+        code.textContent = np; inp.value = '';
+        toast('Senha de ' + (MP.metaPlayers[id].name || id) + ' trocada.');
+      } catch (e) {
+        console.error(e);
+        toast('Não consegui trocar: ' + e.message, 'warn');
+      }
+      btn.disabled = false;
+    });
+  });
 
   const row = document.createElement('div'); row.className = 'gate-row';
-  const bPw = document.createElement('button'); bPw.className = 'gate-btn'; bPw.type = 'button'; bPw.textContent = 'Senhas dos PJs';
-  bPw.addEventListener('click', showPasswordsPanel);
   const bNew = document.createElement('button'); bNew.className = 'gate-btn primary'; bNew.type = 'button'; bNew.textContent = '+ Novo NPC';
   bNew.addEventListener('click', newNpc);
   const bImp = document.createElement('button'); bImp.className = 'gate-btn'; bImp.type = 'button'; bImp.textContent = 'Importar NPC (JSON)';
   bImp.addEventListener('click', () => $('#fileJson').click());
   const bOut = document.createElement('button'); bOut.className = 'gate-btn danger'; bOut.type = 'button'; bOut.textContent = 'Sair do mestre';
-  bOut.addEventListener('click', () => {
-    try { localStorage.removeItem('mp.master'); } catch (e) {}
-    MP.master = false; MP.masterKey = null; MP.masterAes = null;
-    refreshMeta().then(showPlayerGate).catch(showServerOffline);
-  });
-  row.append(bPw, bNew, bImp, bOut);
+  bOut.addEventListener('click', () => { clearMasterSession(); refreshMeta().then(showPlayerGate).catch(showServerOffline); });
+  row.append(bNew, bImp, bOut);
   body.appendChild(row);
+  const row2 = document.createElement('div'); row2.className = 'gate-row';
+  const back = document.createElement('button'); back.type = 'button'; back.className = 'gate-btn'; back.textContent = 'Voltar';
+  back.addEventListener('click', showMasterGate);
+  row2.appendChild(back); body.appendChild(row2);
+}
+async function changeMasterPassword(newPass) {
+  const salt = b64u(randBytes(16));
+  const k = await derivePlayerKey(newPass, salt);
+  const upd = { salt: salt, key: await encStr(MP.masterKey, k) };
+  await dbPut('/meta/master', upd);
+  MP.masterMeta = upd;
 }
 async function openForMaster(id, kind) {
   try {
@@ -2048,38 +2211,6 @@ async function newNpc() {
     toast('Não consegui criar o NPC: ' + e.message, 'warn');
   }
 }
-function showPasswordsPanel() {
-  $('#gateTitle').textContent = 'Senhas dos PJs';
-  $('#gateSub').textContent = 'Senha atual e troca. Trocar derruba quem estiver com a senha antiga.';
-  const body = $('#gateBody'); body.innerHTML = '';
-  Object.entries(MP.metaPlayers || {}).forEach(([id, m]) => {
-    const row = document.createElement('div'); row.className = 'pw-row';
-    row.innerHTML = '<span class="pw-name">' + esc(m.name || id) + '</span><code>…</code>' +
-      '<input type="text" autocapitalize="off" spellcheck="false" placeholder="nova senha" aria-label="Nova senha de ' + esc(m.name || id) + '">' +
-      '<button class="gate-btn" type="button">Trocar</button>';
-    body.appendChild(row);
-    const code = row.querySelector('code'), inp = row.querySelector('input'), btn = row.querySelector('button');
-    decStr(m.pass, MP.masterAes).then((p) => { code.textContent = p || '(?)'; }).catch(() => {});
-    btn.addEventListener('click', async () => {
-      const np = inp.value.trim();
-      if (np.length < 2) { toast('Senha curta demais.', 'warn'); return; }
-      btn.disabled = true;
-      try {
-        await changePlayerPassword(id, np);
-        code.textContent = np; inp.value = '';
-        toast('Senha de ' + (MP.metaPlayers[id].name || id) + ' trocada.');
-      } catch (e) {
-        console.error(e);
-        toast('Não consegui trocar: ' + e.message, 'warn');
-      }
-      btn.disabled = false;
-    });
-  });
-  const row = document.createElement('div'); row.className = 'gate-row';
-  const back = document.createElement('button'); back.type = 'button'; back.className = 'gate-btn'; back.textContent = 'Voltar';
-  back.addEventListener('click', showMasterGate);
-  row.appendChild(back); body.appendChild(row);
-}
 async function changePlayerPassword(id, newPass) {
   const m = MP.metaPlayers[id];
   if (!m) throw new Error('personagem não encontrado');
@@ -2121,18 +2252,14 @@ function registerSW() {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 async function bootGate() {
-  let mk = null;
   const hm = /(?:^#|&)m=([^&]+)/.exec(location.hash || '');
-  if (hm) {
-    mk = decodeURIComponent(hm[1]);
-    try { localStorage.setItem('mp.master', mk); } catch (e) {}
-    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
-  }
-  if (!mk) { try { mk = localStorage.getItem('mp.master'); } catch (e) {} }
+  if (hm) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
+  try { await refreshMeta(); } catch (e) { console.warn(e); showServerOffline(); return; }
+  let mk = null;
+  try { mk = localStorage.getItem('mp.master') || sessionStorage.getItem('mp.master'); } catch (e) {}
   if (mk) {
     try {
       const aes = await aesImportRaw(unb64u(mk));
-      await refreshMeta();
       let ok = true;
       const ids = Object.keys(MP.metaPlayers || {});
       if (ids.length) ok = (await decStr(MP.metaPlayers[ids[0]].pass, aes)) != null;
@@ -2142,11 +2269,9 @@ async function bootGate() {
       return;
     } catch (e) {
       console.warn(e);
-      MP.master = false; MP.masterKey = null; MP.masterAes = null;
-      try { localStorage.removeItem('mp.master'); } catch (_) {}
+      clearMasterSession();
     }
   }
-  try { await refreshMeta(); } catch (e) { console.warn(e); showServerOffline(); return; }
   showPlayerGate();
 }
 function init() {
