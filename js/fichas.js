@@ -1615,7 +1615,7 @@ function rollDie(sides) {
   return (v % sides) + 1;
 }
 /* Ajuste discreto de sequência nos d20 de ficha de PJ (não aparece na tela).
-   Cada resultado abaixo de 12 soma +5% à chance de cair acima de 15;
+   Cada resultado abaixo de 12 soma +2% à chance de cair acima de 15;
    ao cair acima de 15, o contador zera. Fichas de NPC não usam isso. */
 const PITY_PREFIX = 'mp.rollAux.';
 function pityOn() { return !!(session && session.kind === 'pj'); }
@@ -1632,7 +1632,7 @@ function pitySet(n) {
 function rollD20Pity() {
   if (!pityOn()) return rollDie(20);
   const streak = pityGet();
-  const goodP = Math.min(1, 0.25 + 0.05 * streak);
+  const goodP = Math.min(1, 0.25 + 0.02 * streak);
   const u = (rollDie(1000) - 1) / 1000;
   if (u < goodP) {
     pitySet(0);
