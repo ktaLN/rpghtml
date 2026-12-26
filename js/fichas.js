@@ -46,6 +46,7 @@ const photo = { data: null, visible: true };
 let mode    = 'edit'; // 'edit' | 'view'
 let saveTimer = null;
 let aspectHelp = ['', '', '', '', ''];
+let stuntsNeedsSave = false;
 let aspectHelpIdx = -1;
 let sheetPane = 'ficha';
 let roomView = 'sheet'; // 'sheet' (ficha/abas) | 'map' (mapa em tela própria)
@@ -186,8 +187,11 @@ function tabName(state) {
 /* Aba sem nada escrito? Serve para reaproveitar em vez de abrir outra */
 function isEmptyState(state) {
   if (!state) return true;
-  if ([state.name, state.description, state.extras, state.stunts, state.notes]
+  if ([state.name, state.description, state.extras, state.notes]
       .some((v) => (v || '').trim())) return false;
+  if (typeof state.stunts === 'string' && state.stunts.trim()) return false;
+  if (Array.isArray(state.stunts) && state.stunts.some((s) =>
+      s && ((typeof s === 'string' && s.trim()) || (s.label || '').trim() || (s.text || '').trim()))) return false;
   if (Array.isArray(state.skills) && state.skills.some((r) =>
       Array.isArray(r) && r.some((v) => (v || '').trim()))) return false;
   if (Array.isArray(state.aspects) && state.aspects.some((a) => a && (a.text || '').trim())) return false;
@@ -783,6 +787,216 @@ function renderConsequences(list) {
 }
 function renumberConseqs() {
   $$('#conseqList .conseq').forEach((row, i) => { $('.tag', row).textContent = 'Linha ' + (i + 1); });
+}
+/* ---------------- Façanhas (Stunts) em quadros dinâmicos ---------------- */
+function stuntCoolOf(row) {
+  return Math.max(0, Math.min(99, parseInt(row && row.dataset.cool, 10) || 0));
+}
+function stuntCdOf(row) {
+  const cool = stuntCoolOf(row);
+  return Math.max(0, Math.min(cool, parseInt(row && row.dataset.cd, 10) || 0));
+}
+function updateStuntCoolUI(row) {
+  if (!row) return;
+  const cool = stuntCoolOf(row), cd = stuntCdOf(row);
+  const btn = $('.stunt-cd', row);
+  if (btn) {
+    if (cool > 0) {
+      btn.hidden = false;
+      btn.textContent = String(cd > 0 ? cd : cool);
+      btn.classList.toggle('on', cd > 0);
+      btn.title = cd > 0 ? ('Recarga: faltam ' + cd + ' turno(s)') : ('Recarga: ' + cool + ' turno(s)');
+      btn.setAttribute('aria-label', cd > 0
+        ? ('Recarga ativa, faltam ' + cd + ' turno(s). Toque para diminuir.')
+        : ('Recarga de ' + cool + ' turno(s). Toque para usar e iniciar a contagem.'));
+    } else {
+      btn.hidden = true;
+      btn.textContent = '';
+      btn.classList.remove('on');
+      btn.removeAttribute('title');
+      btn.setAttribute('aria-label', 'Contador de recarga');
+    }
+  }
+  row.classList.toggle('cooling', cool > 0 && cd > 0);
+}
+function stuntRow(n, st) {
+  const div = document.createElement('div');
+  div.className = 'stunt';
+  const cool = Math.max(0, Math.min(99, parseInt(st && st.cool, 10) || 0));
+  const cd = Math.max(0, Math.min(cool, parseInt(st && st.cd, 10) || 0));
+  div.dataset.cool = String(cool);
+  div.dataset.cd = String(cd);
+  const rawLabel = String((st && st.label) || '');
+  const rawText = String((st && st.text) || '');
+  div.dataset.label = rawLabel;
+  div.innerHTML =
+    '<div class="aspect-head">' +
+      '<span class="num">' + String(n).padStart(2, '0') + '</span>' +
+      '<div class="aspect-label stunt-title" role="button" tabindex="0"></div>' +
+      '<button class="ib aspect-ib stunt-del edit-only" type="button" title="Excluir esta façanha" aria-label="Excluir esta façanha ' + n + '">' + ICON_TRASH + '</button>' +
+    '</div>' +
+    '<div class="stunt-body">' +
+      '<button class="stunt-cd" type="button" aria-label="Contador de recarga" hidden></button>' +
+      '<div class="aspect-text stunt-text"></div>' +
+    '</div>';
+  const title = $('.stunt-title', div);
+  title.textContent = rawLabel || 'Nome da façanha';
+  title.classList.toggle('is-empty', !rawLabel);
+  $('.stunt-text', div).textContent = rawText;
+  updateStuntCoolUI(div);
+  return div;
+}
+/* Rótulos que pertencem à descrição da façanha anterior (Recarga: 1 turno., Custo: ...)
+   e não devem virar um quadro separado. */
+const STUNT_SUBLABELS = {
+  'recarga': 1, 'custo': 1, 'duração': 1, 'duracao': 1, 'efeito': 1, 'limite': 1,
+  'gatilho': 1, 'requisito': 1, 'pré-requisito': 1, 'pre-requisito': 1,
+  'observação': 1, 'observacao': 1, 'obs': 1, 'nota': 1, 'bônus': 1, 'bonus': 1
+};
+function isStuntSubLabel(label) {
+  return !!STUNT_SUBLABELS[String(label || '').trim().toLowerCase().replace(/\s+/g, ' ')];
+}
+function looksLikeStuntLabel(label) {
+  const l = String(label || '').trim();
+  if (isStuntSubLabel(l)) return false;
+  if (l.length < 2 || l.length > 80) return false;
+  if (!/^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]/.test(l)) return false;
+  if (/[.!?;:]/.test(l)) return false;
+  const words = l.split(/\s+/);
+  if (words.length > 12) return false;
+  const connectors = { de: 1, da: 1, do: 1, das: 1, dos: 1, e: 1, a: 1, o: 1, em: 1, com: 1, para: 1, por: 1, no: 1, na: 1, nas: 1, nos: 1, ao: 1, aos: 1, 'à': 1, 'às': 1 };
+  for (const w of words) {
+    const first = Array.from(w)[0] || '';
+    if (/^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]/.test(first)) continue;
+    if (connectors[w.toLowerCase()]) continue;
+    return false;
+  }
+  return true;
+}
+/* Separa um texto antigo de façanhas ("Nome: descrição. Outro Nome: ...")
+   em quadros individuais sem perder nada do que estava escrito. */
+function splitStuntsText(raw) {
+  const s = String(raw == null ? '' : raw);
+  if (!s.trim()) return [];
+  const len = s.length;
+  const splits = [];
+  for (let i = 0; i < len; i++) {
+    if (s[i] !== ':') continue;
+    if (i + 1 < len && !/\s/.test(s[i + 1])) continue;
+    let start = i;
+    while (start > 0 && !/[\n.!?]/.test(s[start - 1])) start--;
+    let a = start; while (a < i && /\s/.test(s[a])) a++;
+    let b = i; while (b > a && /\s/.test(s[b - 1])) b--;
+    const cand = s.slice(a, b);
+    if (!looksLikeStuntLabel(cand)) continue;
+    splits.push({ labelStart: a, labelEnd: b });
+  }
+  if (!splits.length) return [{ label: '', text: s.trim() }];
+  const cards = [];
+  const prefix = s.slice(0, splits[0].labelStart).trim();
+  if (prefix) cards.push({ label: '', text: prefix });
+  for (let i = 0; i < splits.length; i++) {
+    const sp = splits[i];
+    const end = i + 1 < splits.length ? splits[i + 1].labelStart : len;
+    const label = s.slice(sp.labelStart, sp.labelEnd).trim();
+    let text = s.slice(sp.labelEnd + 1, end).replace(/^[ \t]*\n?/, '').replace(/^[ \t]+/, '').trim();
+    cards.push({ label: label, text: text });
+  }
+  return cards;
+}
+/* Começo de cada frase com maiúscula (início do texto, depois de . ! ? … e após quebra de linha) */
+function capSentences(str) {
+  return String(str == null ? '' : str).replace(/(^|[.!?…]\s+|\n\s*)([a-záéíóúâêôãõç])/g,
+    function (m, pre, ch) { return pre + ch.toUpperCase(); });
+}
+function detectStuntCool(text) {
+  const m = /recarga\s*:\s*(\d{1,2})\s*(?:turnos?|rodadas?)/i.exec(String(text || ''));
+  if (!m) return 0;
+  return Math.max(0, Math.min(99, parseInt(m[1], 10) || 0));
+}
+function normalizeStunts(raw) {
+  let list, legacy = false;
+  if (Array.isArray(raw)) {
+    list = raw.map((s) => typeof s === 'string'
+      ? { label: '', text: s }
+      : { label: (s && s.label) || '', text: (s && s.text) || '',
+          cool: s && s.cool, cd: s && s.cd });
+  } else if (typeof raw === 'string') {
+    legacy = !!raw.trim();
+    list = raw.trim() ? [{ label: '', text: raw }] : [];
+  } else {
+    return { list: [{ label: '', text: '', cool: 0, cd: 0 }], changed: false };
+  }
+  let changed = legacy;
+  /* 1) separa textos com várias façanhas ("Nome: ... Outro Nome: ...") */
+  const flat = [];
+  list.forEach((item) => {
+    const label = String(item.label || '').trim();
+    const text = String(item.text == null ? '' : item.text);
+    if (text.trim()) {
+      const parts = splitStuntsText(text);
+      if (parts.length > 1) {
+        changed = true;
+        if (!parts[0].label) {
+          flat.push({ label: label, text: parts[0].text, cool: item.cool, cd: item.cd });
+          parts.slice(1).forEach((p) => flat.push({ label: p.label, text: p.text }));
+        } else {
+          if (label) flat.push({ label: label, text: '', cool: item.cool, cd: item.cd });
+          parts.forEach((p) => flat.push({ label: p.label, text: p.text }));
+        }
+        return;
+      }
+    }
+    flat.push({ label: label, text: text, cool: item.cool, cd: item.cd });
+  });
+  /* 2) junta quadros que separaram "Recarga: ..." na descrição anterior */
+  const merged = [];
+  flat.forEach((item) => {
+    if (item.label && isStuntSubLabel(item.label) && merged.length) {
+      const prev = merged[merged.length - 1];
+      const piece = item.label + (item.text.trim() ? ': ' + item.text.trim() : ':');
+      prev.text = (prev.text || '').replace(/\s+$/, '');
+      prev.text = prev.text ? prev.text + ' ' + piece : piece;
+      changed = true;
+      return;
+    }
+    merged.push(item);
+  });
+  /* 3) recarga: usa a salva; se nunca foi definida, lê "Recarga: N turnos" do texto */
+  const out = merged.map((item) => {
+    let text = String(item.text || '');
+    const capped = capSentences(text);
+    if (capped !== text) { text = capped; changed = true; }
+    let cool;
+    if (item.cool == null || item.cool === '') {
+      cool = detectStuntCool(text);
+      if (cool > 0) changed = true;
+    } else {
+      cool = Math.max(0, Math.min(99, parseInt(item.cool, 10) || 0));
+    }
+    const cd = Math.max(0, Math.min(cool, parseInt(item.cd, 10) || 0));
+    return { label: item.label || '', text: text, cool: cool, cd: cd };
+  });
+  if (!out.length && legacy) out.push({ label: '', text: '', cool: 0, cd: 0 });
+  return { list: out, changed: changed };
+}
+function renumberStunts() {
+  $$('#stuntList .stunt').forEach((row, i) => {
+    const n = i + 1;
+    $('.num', row).textContent = String(n).padStart(2, '0');
+    const del = $('.stunt-del', row);
+    if (del) { del.title = 'Excluir esta façanha'; del.setAttribute('aria-label', 'Excluir façanha ' + n); }
+    const lab = $('.stunt-title', row);
+    if (lab) lab.setAttribute('aria-label', 'Editar façanha ' + n + (row.dataset.label ? ': ' + row.dataset.label : ''));
+  });
+}
+function renderStunts(list) {
+  const box = $('#stuntList');
+  if (!box) return;
+  box.innerHTML = '';
+  (Array.isArray(list) ? list : []).forEach((s, i) => box.appendChild(stuntRow(i + 1, s)));
+  renumberStunts();
+  if (typeof mode !== 'undefined' && mode === 'view') refreshEditable();
 }
 /* ---------------- Inventário — maleta estilo RE4 (vários bolsos/mochilas) ---------------- */
 function invNewId() { return 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
@@ -1645,6 +1859,7 @@ const INFO = {
     sections: [
       ['O que são', 'Habilidades especiais do personagem. Façanhas passivas valem.'],
       ['Limite', 'A mesa usa <b>3 façanhas ativas por ficha</b>; ao subir de nível dá para criar uma nova ou ativar uma guardada.'],
+      ['Adicionar e excluir', 'Cada façanha fica no seu próprio quadro, com nome e descrição. Use <b>+ Adicionar façanha</b> para criar mais e a lixeira do quadro para excluir.'],
       ['Formato', 'Padrão: <b>nome, efeito, duração e recarga</b>. Tempo sempre em turnos: “Dura 3 turnos.”, “Recarga: 2 turnos.” ou “Recarga: 1 cena.”.']
     ]
   },
@@ -2199,7 +2414,12 @@ function collectState() {
       skills: SKILL_LEVELS.map(({ lv }) =>
         $$('.skill-row[data-level="' + lv + '"] .skill-box').map((i) => i.value)),
       extras: $('#fExtras').value,
-      stunts: $('#fStunts').value,
+      stunts: $$('#stuntList .stunt').map((el) => ({
+        label: el.dataset.label || '',
+        text: $('.stunt-text', el).textContent || '',
+        cool: stuntCoolOf(el),
+        cd: stuntCdOf(el)
+      })),
       notes: $('#fNotes').value,
       consequences: $$('.conseq').map((row) => {
         const cb = $('.c-apply input', row);
@@ -2266,7 +2486,15 @@ function applyState(ch) {
   });
 
   $('#fExtras').value = ch.extras || '';
-  $('#fStunts').value = ch.stunts || '';
+  const stNorm = normalizeStunts(ch.stunts);
+  renderStunts(stNorm.list);
+  if (stNorm.changed) {
+    /* reescreve as façanhas antigas em quadros separados e salva sozinho */
+    stuntsNeedsSave = true;
+    setTimeout(() => {
+      if (stuntsNeedsSave && !loadingSheet && session) { stuntsNeedsSave = false; try { scheduleSave(); } catch (e) {} }
+    }, 400);
+  }
   $('#fNotes').value = mig.notes;
 
   /* Consequências: aceita {mult,text,applied}, formato antigo (string) e lista vazia */
@@ -2507,6 +2735,105 @@ function wire() {
     const d = skillCapacity(v) - skillCapacity(oldV);
     if (d > 0) toast('Nível ' + v + ': +' + d + ' vaga(s) livre(s) — ' + skillCapacity(v) + ' perícias no total. Use em qualquer bloco com apoio.');
     else if (d < 0) toast('Nível ' + v + ': blocos além do limite voltam a ficar bloqueados (perícias escritas permanecem).');
+  });
+
+  /* Façanhas: popup de edição (abre pelo nome), adicionar, excluir e contador */
+  let stuntEditRow = null;
+  function openStuntEdit(row) {
+    if (mode === 'view') return;
+    stuntEditRow = row || null;
+    $('#stuntModalTitle').textContent = row ? 'Editar façanha' : 'Nova façanha';
+    $('#stuntSave').textContent = row ? 'Salvar' : 'Adicionar';
+    $('#stuntNameIn').value = row ? (row.dataset.label || '') : '';
+    $('#stuntTextIn').value = row ? ($('.stunt-text', row).textContent || '') : '';
+    const cool = row ? stuntCoolOf(row) : 0;
+    $('#stuntCoolIn').value = cool > 0 ? String(cool) : '';
+    openModal($('#stuntModal'));
+    setTimeout(() => { try { $('#stuntNameIn').focus(); } catch (e) {} }, 30);
+  }
+  function closeStuntEdit() {
+    $('#stuntModal').hidden = true;
+    stuntEditRow = null;
+  }
+  function saveStuntEdit() {
+    if (mode === 'view') { closeStuntEdit(); return; }
+    const label = $('#stuntNameIn').value.trim();
+    const text = capSentences($('#stuntTextIn').value);
+    let cool = parseInt($('#stuntCoolIn').value, 10);
+    if (isNaN(cool) || cool < 0) cool = 0;
+    if (cool > 99) cool = 99;
+    let row = stuntEditRow;
+    const isNew = !row;
+    if (isNew && !label && !text.trim()) { closeStuntEdit(); return; }
+    if (!row) {
+      const box = $('#stuntList');
+      row = stuntRow(box.children.length + 1, { label: '', text: '', cool: 0, cd: 0 });
+      box.appendChild(row);
+    }
+    row.dataset.label = label;
+    const title = $('.stunt-title', row);
+    title.textContent = label || 'Nome da façanha';
+    title.classList.toggle('is-empty', !label);
+    $('.stunt-text', row).textContent = text;
+    const prevCool = stuntCoolOf(row);
+    let cd = stuntCdOf(row);
+    row.dataset.cool = String(cool);
+    if (cool === 0) cd = 0;
+    else if (prevCool !== cool) cd = Math.min(cd, cool);
+    row.dataset.cd = String(cd);
+    updateStuntCoolUI(row);
+    renumberStunts();
+    scheduleSave();
+    closeStuntEdit();
+    toast(isNew ? 'Façanha adicionada.' : 'Façanha atualizada.');
+  }
+  $('#btnAddStunt').addEventListener('click', () => {
+    if (mode === 'view') return;
+    openStuntEdit(null);
+  });
+  $('#stuntModalClose').addEventListener('click', closeStuntEdit);
+  $('#stuntCancel').addEventListener('click', closeStuntEdit);
+  $('#stuntSave').addEventListener('click', saveStuntEdit);
+  $('#stuntModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeStuntEdit(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('#stuntModal').hidden) closeStuntEdit();
+    if (e.key === 'Enter' && e.target && e.target.id === 'stuntNameIn' && !$('#stuntModal').hidden) { e.preventDefault(); saveStuntEdit(); }
+  });
+  $('#stuntList').addEventListener('click', (e) => {
+    const cdBtn = e.target.closest && e.target.closest('.stunt-cd');
+    if (cdBtn) {
+      const row = cdBtn.closest('.stunt');
+      const cool = stuntCoolOf(row);
+      if (!cool) return;
+      let cd = stuntCdOf(row);
+      if (cd === 0) cd = cool;      /* 1º toque: liga a recarga (preto) */
+      else cd -= 1;                 /* seguintes: diminui 1 por turno */
+      if (cd <= 0) cd = 0;          /* de 1 para 0: reseta (branco) */
+      row.dataset.cd = String(cd);
+      updateStuntCoolUI(row);
+      scheduleSave();
+      return;
+    }
+    const titleBtn = e.target.closest && e.target.closest('.stunt-title');
+    if (titleBtn) {
+      if (mode === 'view') return;
+      openStuntEdit(titleBtn.closest('.stunt'));
+      return;
+    }
+    const btn = e.target.closest && e.target.closest('.stunt-del');
+    if (!btn || mode === 'view') return;
+    if (!window.confirm('Excluir esta façanha?')) return;
+    btn.closest('.stunt').remove();
+    renumberStunts();
+    scheduleSave();
+    toast('Façanha removida.');
+  });
+  $('#stuntList').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const t = e.target.closest && e.target.closest('.stunt-title');
+    if (!t || mode === 'view') return;
+    e.preventDefault();
+    openStuntEdit(t.closest('.stunt'));
   });
 
   /* Consequências: adicionar, excluir e normalizar multiplicadores */

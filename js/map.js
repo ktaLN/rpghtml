@@ -44,6 +44,11 @@
   let gesture = null; // 'pan' | 'pinch' | 'draw' | 'rect' | 'token' | 'erase' | 'tap'
   let panStart = null, pinchStart = null;
   let draft = null, lineDraft = null, rectDraft = null, tokenDrag = null;
+  let selection = []; // índices dos traços selecionados (ferramenta Selecionar)
+  let selUndo = []; // histórico de seleções para o Desfazer
+  let moveArmed = false; // botão Mover ativo: arrastar move a seleção
+  let lassoDraft = null; // { pts:[[sx,sy]...], start, moved }
+  let selDrag = null; // { indices, origs, start, snap }
   let ruler = null; // { a:{x,y}, b:{x,y} } em coordenadas de mundo
   let tapStart = null, tapMoved = false;
 
@@ -336,6 +341,82 @@
     }
     ctx.restore();
   }
+  function strokeBoundsScreen(s) {
+    if (s.k === 'line') {
+      let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+      s.pts.forEach(function (p) {
+        const q = w2s(p[0], p[1]);
+        if (q[0] < x1) x1 = q[0]; if (q[0] > x2) x2 = q[0];
+        if (q[1] < y1) y1 = q[1]; if (q[1] > y2) y2 = q[1];
+      });
+      return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+    }
+    if (s.k === 'rect') return strokeBox(s);
+    return textBoxScreen(s);
+  }
+  /* realce azul de um objeto selecionado */
+  function drawSelectGlow(s) {
+    ctx.save();
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(21,101,192,.30)';
+    ctx.fillStyle = 'rgba(21,101,192,.15)';
+    if (s.k === 'text') {
+      const b = textBoxScreen(s);
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+    } else {
+      ctx.lineWidth = (s.lw || LINE_W) + 11;
+      if (s.k === 'line') drawLine(ctx, s.pts);
+      else if (s.k === 'rect') {
+        const b = strokeBox(s);
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+      }
+    }
+    ctx.restore();
+  }
+  function selectionBoundsScreen() {
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity, any = false;
+    selection.forEach(function (idx) {
+      const s = state.strokes[idx];
+      if (!s) return;
+      const b = strokeBoundsScreen(s);
+      any = true;
+      if (b.x < x1) x1 = b.x;
+      if (b.y < y1) y1 = b.y;
+      if (b.x + b.w > x2) x2 = b.x + b.w;
+      if (b.y + b.h > y2) y2 = b.y + b.h;
+    });
+    if (!any) return null;
+    return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+  }
+  function drawSelection() {
+    if (!selection.length) return;
+    selection.forEach(function (idx) {
+      const s = state.strokes[idx];
+      if (s) { ctx.save(); drawSelectGlow(s); ctx.restore(); }
+    });
+    const b = selectionBoundsScreen();
+    if (!b) return;
+    ctx.save();
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = '#1565c0'; ctx.lineWidth = 1.6;
+    ctx.strokeRect(Math.round(b.x - 8) + 0.5, Math.round(b.y - 8) + 0.5, Math.round(b.w + 16), Math.round(b.h + 16));
+    ctx.restore();
+  }
+  function drawLasso() {
+    if (!lassoDraft || lassoDraft.pts.length < 2) return;
+    const pts = lassoDraft.pts;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(21,101,192,.08)';
+    ctx.fill();
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = '#1565c0'; ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+  }
   /* realce laranja do que será apagado (acumula durante o arrasto) */
   function drawEraseHits() {
     if (!eraser) return;
@@ -487,10 +568,13 @@
     ctx.fillRect(0, 0, viewW, viewH);
     ctx.save(); drawGrid(); ctx.restore();
     ctx.save(); drawStrokes(); ctx.restore();
+    if (selection.length) { ctx.save(); drawSelection(); ctx.restore(); }
     ctx.save(); drawTokens(); ctx.restore();
     if (eraser) { ctx.save(); drawEraseSwath(); drawEraseHits(); ctx.restore(); }
     ctx.save(); drawDrafts(); ctx.restore();
+    if (lassoDraft) { ctx.save(); drawLasso(); ctx.restore(); }
     if (ruler) { ctx.save(); drawRuler(); ctx.restore(); }
+    updateSelTools();
   }
 
   /* ---------------- Hit test ---------------- */
@@ -543,6 +627,160 @@
     let best = Infinity;
     for (let i = 0; i < 4; i++) best = Math.min(best, segSegDist(a, b, c[i], c[(i + 1) % 4]));
     return best;
+  }
+  /* traço sob o ponto (para a ferramenta Selecionar): topo primeiro */
+  function hitStrokeAt(sx, sy) {
+    for (let i = state.strokes.length - 1; i >= 0; i--) {
+      const s = state.strokes[i];
+      const pad = Math.max(10, (s.lw || LINE_W) / 2 + 7);
+      if (s.k === 'line') {
+        const pts = s.pts, n = pts.length;
+        if (n === 1) {
+          const p = w2s(pts[0][0], pts[0][1]);
+          if (Math.hypot(sx - p[0], sy - p[1]) <= pad) return i;
+        } else {
+          for (let j = 0; j < n - 1; j++) {
+            const a = w2s(pts[j][0], pts[j][1]);
+            const b = w2s(pts[j + 1][0], pts[j + 1][1]);
+            if (distToSeg(sx, sy, a[0], a[1], b[0], b[1]) <= pad) return i;
+          }
+        }
+      } else if (s.k === 'rect') {
+        const edges = rectEdgesScreen(s);
+        for (let j = 0; j < 4; j++) {
+          if (distToSeg(sx, sy, edges[j][0][0], edges[j][0][1], edges[j][1][0], edges[j][1][1]) <= pad) return i;
+        }
+      } else if (s.k === 'text') {
+        const b = textBoxScreen(s);
+        if (sx >= b.x - 4 && sx <= b.x + b.w + 4 && sy >= b.y - 4 && sy <= b.y + b.h + 4) return i;
+      }
+    }
+    return -1;
+  }
+  function moveStrokeTo(index, orig, dx, dy) {
+    const s = state.strokes[index];
+    if (!s || !orig) return;
+    if (s.k === 'line') {
+      s.pts = orig.pts.map(function (p) { return [round1(p[0] + dx), round1(p[1] + dy)]; });
+    } else {
+      s.x = round1(orig.x + dx);
+      s.y = round1(orig.y + dy);
+    }
+  }
+  /* ---------------- Seleção livre (aditiva, laço e mover em conjunto) ---------------- */
+  function pointInPoly(px, py, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+      if (((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+  function segHitsPoly(a, b, poly) {
+    if (pointInPoly(a[0], a[1], poly) || pointInPoly(b[0], b[1], poly)) return true;
+    for (let i = 0; i < poly.length; i++) {
+      const c = poly[i], d = poly[(i + 1) % poly.length];
+      if (segsIntersect(a, b, c, d)) return true;
+    }
+    return false;
+  }
+  function strokeInLasso(s, poly) {
+    if (!poly || poly.length < 3) return false;
+    if (s.k === 'line') {
+      const pts = s.pts;
+      if (pts.length === 1) {
+        const p = w2s(pts[0][0], pts[0][1]);
+        return pointInPoly(p[0], p[1], poly);
+      }
+      for (let j = 0; j < pts.length - 1; j++) {
+        const a = w2s(pts[j][0], pts[j][1]);
+        const b = w2s(pts[j + 1][0], pts[j + 1][1]);
+        if (segHitsPoly(a, b, poly)) return true;
+      }
+      return false;
+    }
+    if (s.k === 'rect') {
+      const edges = rectEdgesScreen(s);
+      for (let j = 0; j < 4; j++) if (segHitsPoly(edges[j][0], edges[j][1], poly)) return true;
+      return false;
+    }
+    if (s.k === 'text') {
+      const b = textBoxScreen(s);
+      const corners = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]];
+      for (let i = 0; i < 4; i++) if (segHitsPoly(corners[i], corners[(i + 1) % 4], poly)) return true;
+      return pointInPoly(poly[0][0], poly[0][1], corners);
+    }
+    return false;
+  }
+  function updateSelTools() {
+    const bar = document.getElementById('mapSelTools');
+    if (!bar) return;
+    if (!selection.length || tool !== 'select' || !isMaster() || !visible) { bar.hidden = true; return; }
+    const b = selectionBoundsScreen();
+    if (!b) { bar.hidden = true; return; }
+    bar.hidden = false;
+    const bw = bar.offsetWidth || 104, bh = bar.offsetHeight || 30;
+    let left = b.x - 8;
+    let top = b.y - bh - 14;
+    if (top < 4) top = Math.min(viewH - bh - 4, b.y + b.h + 14);
+    left = Math.max(4, Math.min(viewW - bw - 4, left));
+    top = Math.max(4, Math.min(viewH - bh - 4, top));
+    bar.style.left = Math.round(left) + 'px';
+    bar.style.top = Math.round(top) + 'px';
+  }
+  function updateSelectionUI() {
+    const mb = document.getElementById('mapSelMove');
+    if (mb) {
+      mb.classList.toggle('on', moveArmed);
+      mb.setAttribute('aria-pressed', moveArmed ? 'true' : 'false');
+    }
+    updateHistoryUI();
+    updateSelTools();
+    if (canvas && tool === 'select' && isMaster()) canvas.style.cursor = moveArmed ? 'move' : 'crosshair';
+  }
+  function addToSelection(indices) {
+    if (!indices || !indices.length) return false;
+    const cur = {};
+    selection.forEach(function (i) { cur[i] = true; });
+    let added = false;
+    indices.forEach(function (i) {
+      if (i >= 0 && i < state.strokes.length && !cur[i]) { cur[i] = true; added = true; }
+    });
+    if (!added) return false;
+    selUndo.push(selection.slice());
+    if (selUndo.length > 30) selUndo.shift();
+    selection = Object.keys(cur).map(Number).sort(function (a, b) { return a - b; });
+    moveArmed = false;
+    updateSelectionUI();
+    requestDraw();
+    return true;
+  }
+  function clearSelectionState(resetHistory) {
+    selection = [];
+    moveArmed = false;
+    lassoDraft = null;
+    selDrag = null;
+    if (resetHistory) selUndo = [];
+    updateSelectionUI();
+    requestDraw();
+  }
+  /* botão Apagar tudo: limpa desenhos, NPCs e devolve os tokens ao centro */
+  function clearAllMap() {
+    if (!isMaster()) return;
+    if (!state.strokes.length && !state.npcs.length && !Object.keys(state.tokens).length) {
+      try { toast('O mapa já está vazio.', ''); } catch (e) {}
+      return;
+    }
+    if (!window.confirm('Apagar tudo do mapa? Desenhos, textos e NPCs somem e os tokens voltam ao centro.')) return;
+    pushUndo(serialize(state));
+    state = { tokens: {}, npcs: [], strokes: [] };
+    selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    eraser = null; ruler = null; lineDraft = null; rectDraft = null; draft = null;
+    renderNpcList(); renderNpcExisting();
+    updateSelectionUI();
+    draw();
+    saveMap();
+    try { toast('Mapa apagado.', ''); } catch (e) {}
   }
   /* marca tudo que a linha da borracha (a-b) toca, acumulando no eraser */
   function eraseTouchSeg(a, b) {
@@ -633,7 +871,7 @@
   /* ---------------- Desfazer / refazer / salvar ---------------- */
   function updateHistoryUI() {
     const u = document.getElementById('mapUndo'), r = document.getElementById('mapRedo');
-    if (u) u.disabled = !undoStack.length;
+    if (u) u.disabled = !undoStack.length && !selection.length;
     if (r) r.disabled = !redoStack.length;
   }
   function pushUndo(snap) {
@@ -643,14 +881,24 @@
     updateHistoryUI();
   }
   function undoMap() {
-    if (!isMaster() || !undoStack.length) return;
+    if (!isMaster()) return;
+    /* com seleção ativa, Desfazer remove a última seleção (passo a passo) */
+    if (selection.length || selUndo.length) {
+      const prev = selUndo.length ? selUndo.pop() : [];
+      selection = prev.filter(function (i) { return i >= 0 && i < state.strokes.length; });
+      if (!selection.length) moveArmed = false;
+      lassoDraft = null;
+      updateSelectionUI();
+      requestDraw();
+      return;
+    }
+    if (!undoStack.length) return;
     const prev = undoStack.pop();
     redoStack.push(serialize(state));
     if (redoStack.length > 25) redoStack.shift();
     try { state = cleanState(JSON.parse(prev)); } catch (e) {}
-    eraser = null;
-    updateHistoryUI();
-    draw();
+    eraser = null; selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    draw(); updateSelectionUI();
     saveMap();
   }
   function redoMap() {
@@ -659,9 +907,8 @@
     undoStack.push(serialize(state));
     if (undoStack.length > 25) undoStack.shift();
     try { state = cleanState(JSON.parse(next)); } catch (e) {}
-    eraser = null;
-    updateHistoryUI();
-    draw();
+    eraser = null; selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    draw(); updateSelectionUI();
     saveMap();
   }
   function queueSave(payload) {
@@ -741,7 +988,7 @@
               state = parsed;
               stateAt = Math.max(stateAt, at);
               loaded = true;
-              eraser = null;
+              eraser = null; selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
               undoStack.length = 0;
               redoStack.length = 0;
               updateHistoryUI();
@@ -772,7 +1019,7 @@
   function canUseTool(t) {
     if (t === 'move' || t === 'ruler') return true;
     if (!isMaster()) return false;
-    return ['draw', 'line', 'rect', 'text', 'erase'].indexOf(t) >= 0;
+    return ['draw', 'line', 'rect', 'text', 'erase', 'select'].indexOf(t) >= 0;
   }
   function updateToolUI() {
     const m = isMaster();
@@ -792,13 +1039,18 @@
     });
     updateHistoryUI();
     if (canvas) {
-      canvas.style.cursor = tool === 'move' ? 'grab' : (tool === 'erase' ? 'cell' : 'crosshair');
+      canvas.style.cursor = tool === 'move' ? 'grab'
+        : tool === 'erase' ? 'cell'
+        : tool === 'select' ? (moveArmed ? 'move' : 'crosshair')
+        : 'crosshair';
     }
+    updateSelTools();
   }
   function setTool(t) {
     if (!canUseTool(t)) return;
     tool = t;
     eraser = null; lineDraft = null; ruler = null;
+    selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
     updateToolUI();
     requestDraw();
   }
@@ -883,6 +1135,7 @@
     pushUndo(serialize(state));
     state = clean;
     draft = null; lineDraft = null; rectDraft = null; tokenDrag = null; eraser = null; ruler = null;
+    selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
     renderNpcList(); renderNpcExisting();
     updateHistoryUI();
     draw();
@@ -1142,6 +1395,13 @@
 
   /* ---------------- Gestos ---------------- */
   function cancelGesture() {
+    if (gesture === 'selmove' && selDrag) {
+      const sd = selDrag;
+      sd.indices.forEach(function (i) {
+        if (sd.origs[i] && state.strokes[i]) state.strokes[i] = JSON.parse(JSON.stringify(sd.origs[i]));
+      });
+      draw();
+    }
     if (gesture === 'token' && tokenDrag) {
       if (tokenDrag.kind === 'pj') {
         if (tokenDrag.had) state.tokens[tokenDrag.id] = { x: tokenDrag.origin.x, y: tokenDrag.origin.y };
@@ -1153,6 +1413,7 @@
       draw();
     }
     draft = null; lineDraft = null; rectDraft = null; tokenDrag = null; panStart = null; pinchStart = null;
+    selDrag = null; lassoDraft = null;
     if (gesture === 'ruler') ruler = null;
     tapStart = null; tapMoved = false; eraser = null;
     gesture = null;
@@ -1233,6 +1494,25 @@
       return;
     }
     if (!m) return;
+    if (activeTool === 'select') {
+      if (moveArmed && selection.length) {
+        const w = s2w(p.x, p.y);
+        selDrag = {
+          indices: selection.slice(), origs: {},
+          start: { x: w[0], y: w[1] }, snap: serialize(state), moved: false
+        };
+        selection.forEach(function (i) {
+          if (state.strokes[i]) selDrag.origs[i] = JSON.parse(JSON.stringify(state.strokes[i]));
+        });
+        gesture = 'selmove';
+        requestDraw();
+        return;
+      }
+      lassoDraft = { pts: [[p.x, p.y]], start: { x: p.x, y: p.y }, moved: false };
+      gesture = 'lasso';
+      requestDraw();
+      return;
+    }
     if (activeTool === 'draw') {
       const w = s2w(p.x, p.y);
       draft = { k: 'line', pts: [[round1(w[0]), round1(w[1])]], sx: w[0], sy: w[1], lx: p.x, ly: p.y };
@@ -1275,6 +1555,27 @@
     if (pointers.size >= 2) {
       if (gesture !== 'pinch') { cancelGesture(); startPinch(); }
       updatePinch();
+      return;
+    }
+    if (gesture === 'lasso' && lassoDraft) {
+      if (!lassoDraft.moved && Math.hypot(p.x - lassoDraft.start.x, p.y - lassoDraft.start.y) > 6) lassoDraft.moved = true;
+      if (lassoDraft.moved) {
+        const pts = lassoDraft.pts, last = pts[pts.length - 1];
+        if (Math.hypot(p.x - last[0], p.y - last[1]) >= 2) {
+          pts.push([p.x, p.y]);
+          requestDraw();
+        }
+      }
+      return;
+    }
+    if (gesture === 'selmove' && selDrag) {
+      const w = s2w(p.x, p.y);
+      const dx = w[0] - selDrag.start.x, dy = w[1] - selDrag.start.y;
+      selDrag.indices.forEach(function (i) {
+        if (selDrag.origs[i]) moveStrokeTo(i, selDrag.origs[i], dx, dy);
+      });
+      if (Math.hypot(dx, dy) * cam.z > 1) selDrag.moved = true;
+      requestDraw();
       return;
     }
     if (gesture === 'ruler' && ruler) {
@@ -1356,6 +1657,38 @@
       return;
     }
     if (pointers.size > 0) return;
+    if (gesture === 'lasso') {
+      const ld = lassoDraft;
+      lassoDraft = null; gesture = null;
+      if (ld) {
+        if (ld.moved && ld.pts.length >= 3) {
+          const found = [];
+          state.strokes.forEach(function (s, i) { if (strokeInLasso(s, ld.pts)) found.push(i); });
+          addToSelection(found);
+          if (!found.length) { updateSelectionUI(); requestDraw(); }
+        } else {
+          const idx = hitStrokeAt(ld.start.x, ld.start.y);
+          if (idx >= 0) addToSelection([idx]);
+          else { updateSelectionUI(); requestDraw(); }
+        }
+      }
+      return;
+    }
+    if (gesture === 'selmove' && selDrag) {
+      const sd = selDrag;
+      selDrag = null; gesture = null;
+      const w = s2w(p.x, p.y);
+      const dx = w[0] - sd.start.x, dy = w[1] - sd.start.y;
+      sd.indices.forEach(function (i) {
+        if (sd.origs[i]) moveStrokeTo(i, sd.origs[i], dx, dy);
+      });
+      if (sd.snap !== serialize(state)) {
+        pushUndo(sd.snap);
+        saveMap();
+      }
+      draw(); updateSelectionUI();
+      return;
+    }
     if (gesture === 'ruler' && ruler) {
       const w = s2w(p.x, p.y);
       ruler.b = { x: w[0], y: w[1] };
@@ -1521,9 +1854,24 @@
         if (w) { setLineWidth(w.dataset.mapWidth); return; }
         if (e.target.closest && e.target.closest('#mapUndo')) { undoMap(); return; }
         if (e.target.closest && e.target.closest('#mapRedo')) { redoMap(); return; }
+        if (e.target.closest && e.target.closest('#mapClearAll')) { clearAllMap(); return; }
         if (e.target.closest && e.target.closest('#mapCenter')) { centerMap(); }
       });
     }
+    const selMoveBtn = document.getElementById('mapSelMove');
+    if (selMoveBtn) selMoveBtn.addEventListener('click', function (e) {
+      e.preventDefault();
+      if (!isMaster() || !selection.length) return;
+      moveArmed = !moveArmed;
+      updateSelectionUI();
+      requestDraw();
+    });
+    const selClearBtn = document.getElementById('mapSelClear');
+    if (selClearBtn) selClearBtn.addEventListener('click', function (e) {
+      e.preventDefault();
+      if (!isMaster()) return;
+      clearSelectionState(true);
+    });
     const importInput = document.getElementById('mapImportFile');
     if (importInput) {
       importInput.addEventListener('change', function () {
@@ -1554,6 +1902,9 @@
     cancelGesture();
     pointers.clear();
     stopPoll();
+    selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    updateHistoryUI();
+    updateSelTools();
   }
   function refresh() {
     if (!visible) return;

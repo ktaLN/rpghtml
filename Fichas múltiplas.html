@@ -7,8 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="dice/style.css?v=30">
-<link rel="stylesheet" href="css/fichas.css?v=30">
+<link rel="stylesheet" href="dice/style.css?v=37">
+<link rel="stylesheet" href="css/fichas.css?v=37">
 </head>
 <body class="gated">
 
@@ -204,7 +204,8 @@
           <button class="ib ib-dark" type="button" data-info="stunts" aria-haspopup="dialog" aria-label="Sobre as façanhas">i</button>
         </div>
         <div class="panel-body">
-          <textarea id="fStunts" class="field ta tall" placeholder="Façanhas do personagem: bônus situacionais, técnicas, poderes com custo…"></textarea>
+          <div class="stunt-list" id="stuntList"></div>
+          <button class="btn tiny edit-only" id="btnAddStunt" type="button">+ Adicionar façanha</button>
         </div>
       </section>
     </div>
@@ -360,6 +361,7 @@
         <div class="map-bar" id="mapBar" role="toolbar" aria-label="Ferramentas do mapa">
           <div class="map-group" role="group" aria-label="Ferramentas">
             <button class="map-btn map-tool on" type="button" data-map-tool="move" aria-pressed="true" title="Mover" aria-label="Mover"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M2 12h20"></path><path d="M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"></path></svg></button>
+            <button class="map-btn map-tool" type="button" data-map-tool="select" data-map-master aria-pressed="false" title="Selecionar e mover objeto" aria-label="Selecionar" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l14 8-6.5 1.6L9 19z"></path></svg></button>
             <button class="map-btn map-tool" type="button" data-map-tool="draw" data-map-master aria-pressed="false" title="Desenhar" aria-label="Desenhar" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17v3z"></path><path d="M14.5 7.5l2 2"></path></svg></button>
             <button class="map-btn map-tool" type="button" data-map-tool="line" data-map-master aria-pressed="false" title="Linha reta" aria-label="Linha reta" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19L19 5"></path><circle cx="5" cy="19" r="1.8" fill="currentColor" stroke="none"></circle><circle cx="19" cy="5" r="1.8" fill="currentColor" stroke="none"></circle></svg></button>
             <button class="map-btn map-tool" type="button" data-map-tool="rect" data-map-master aria-pressed="false" title="Retângulo" aria-label="Retângulo" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1"></rect></svg></button>
@@ -370,6 +372,7 @@
           <div class="map-group" role="group" aria-label="Histórico">
             <button class="map-btn" type="button" id="mapUndo" data-map-master title="Desfazer" aria-label="Desfazer" hidden disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"></path><path d="M4 9h9a7 7 0 0 1 7 7v3"></path></svg></button>
             <button class="map-btn" type="button" id="mapRedo" data-map-master title="Refazer" aria-label="Refazer" hidden disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"></path><path d="M20 9h-9a7 7 0 0 0-7 7v3"></path></svg></button>
+            <button class="map-btn" type="button" id="mapClearAll" data-map-master title="Apagar tudo do mapa" aria-label="Apagar tudo" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"></path><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"></path><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6M14 11v6"></path></svg></button>
           </div>
           <div class="map-group" role="group" aria-label="Grossura da linha">
             <button class="map-btn" type="button" data-map-width="2" data-map-master aria-pressed="false" title="Linha fina" aria-label="Linha fina" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M4 12h16" stroke-width="1.6"></path></svg></button>
@@ -387,6 +390,10 @@
         </div>
         <div class="map-stage" id="mapStage">
           <canvas id="mapCanvas" role="img" aria-label="Mapa compartilhado da mesa"></canvas>
+          <div class="map-sel-tools" id="mapSelTools" hidden>
+            <button class="map-sel-btn" type="button" id="mapSelMove" aria-pressed="false" title="Mover os objetos selecionados"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M2 12h20"></path><path d="M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"></path></svg><span>Mover</span></button>
+            <button class="map-sel-btn map-sel-x" type="button" id="mapSelClear" title="Limpar seleção" aria-label="Limpar seleção">×</button>
+          </div>
         </div>
         <input type="file" id="mapImportFile" accept=".json,application/json" hidden>
       </div>
@@ -418,6 +425,34 @@
     <div class="modal-body">
       <label class="lbl" for="aspectHelpText">Quando usar</label>
       <textarea id="aspectHelpText" class="field aspect-help-edit" rows="9" placeholder="Invocar: …&#10;Forçar: …"></textarea>
+    </div>
+  </div>
+</div>
+
+<!-- Popup de edição da façanha (abre pelo nome da façanha) -->
+<div class="modal" id="stuntModal" hidden role="dialog" aria-modal="true" aria-labelledby="stuntModalTitle">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 id="stuntModalTitle">Editar façanha</h2>
+      <button class="modal-x" id="stuntModalClose" type="button" aria-label="Fechar">×</button>
+    </div>
+    <div class="modal-body stunt-edit-body">
+      <div>
+        <label class="lbl" for="stuntNameIn">Nome</label>
+        <input id="stuntNameIn" class="field" type="text" maxlength="80" autocomplete="off" placeholder="Nome da façanha">
+      </div>
+      <div>
+        <label class="lbl" for="stuntTextIn">Descrição</label>
+        <textarea id="stuntTextIn" class="field" rows="4" placeholder="O que a façanha faz…"></textarea>
+      </div>
+      <div class="stunt-edit-cool">
+        <label class="lbl" for="stuntCoolIn">Recarga (turnos)</label>
+        <input id="stuntCoolIn" class="field" type="number" min="0" max="99" step="1" inputmode="numeric" placeholder="0">
+      </div>
+      <div class="gate-row">
+        <button class="gate-btn primary" id="stuntSave" type="button">Salvar</button>
+        <button class="gate-btn" id="stuntCancel" type="button">Cancelar</button>
+      </div>
     </div>
   </div>
 </div>
@@ -485,8 +520,8 @@
 <input type="file" id="fileSession" accept=".json,application/json" hidden>
 <input type="file" id="filePhoto" accept="image/*" hidden>
 
-<script src="dice/css-dice-roller.js?v=30"></script>
-<script src="js/map.js?v=30"></script>
-<script src="js/fichas.js?v=30"></script>
+<script src="dice/css-dice-roller.js?v=37"></script>
+<script src="js/map.js?v=37"></script>
+<script src="js/fichas.js?v=37"></script>
 </body>
 </html>
