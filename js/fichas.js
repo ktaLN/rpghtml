@@ -1614,6 +1614,34 @@ function rollDie(sides) {
   do { crypto.getRandomValues(a); v = a[0]; } while (v >= max);
   return (v % sides) + 1;
 }
+/* Ajuste discreto de sequência nos d20 de ficha de PJ (não aparece na tela).
+   Cada resultado abaixo de 12 soma +5% à chance de cair acima de 15;
+   ao cair acima de 15, o contador zera. Fichas de NPC não usam isso. */
+const PITY_PREFIX = 'mp.rollAux.';
+function pityOn() { return !!(session && session.kind === 'pj'); }
+function pityKey() { return PITY_PREFIX + ((session && session.id) || 'pj'); }
+function pityGet() {
+  try { return Math.max(0, Math.min(15, parseInt(localStorage.getItem(pityKey()), 10) || 0)); } catch (e) { return 0; }
+}
+function pitySet(n) {
+  try {
+    if (n > 0) localStorage.setItem(pityKey(), String(n));
+    else localStorage.removeItem(pityKey());
+  } catch (e) {}
+}
+function rollD20Pity() {
+  if (!pityOn()) return rollDie(20);
+  const streak = pityGet();
+  const goodP = Math.min(1, 0.25 + 0.05 * streak);
+  const u = (rollDie(1000) - 1) / 1000;
+  if (u < goodP) {
+    pitySet(0);
+    return 16 + rollDie(5) - 1;
+  }
+  const v = rollDie(15);
+  if (v < 12) pitySet(Math.min(15, streak + 1));
+  return v;
+}
 function wireDice() {
   if (!$('#diceStage')) return;
   const SIDES = [4, 6, 8, 10, 12, 20, 100];
@@ -1642,7 +1670,7 @@ function wireDice() {
   /* Gira o dado já com a face final fixada: o resultado é sorteado antes,
      o cubo/poliedro gira em volta e assenta direto na face sorteada. */
   function spinDie(die, sides) {
-    const result = rollDie(sides);
+    const result = sides === 20 ? rollD20Pity() : rollDie(sides);
     die.resultElement.style.transition = 'none';
     die.setResult(result);
     const r = (n) => Math.floor(Math.random() * n);
@@ -1760,7 +1788,7 @@ function wireDice() {
           if (v === 0) v = 100;
           return { sides: 100, value: v };
         }
-        return { sides: entry.sides, value: rollDie(entry.sides) };
+        return { sides: entry.sides, value: entry.sides === 20 ? rollD20Pity() : rollDie(entry.sides) };
       });
     }
     const mod = parseInt($('#diceMod').value, 10) || 0;
