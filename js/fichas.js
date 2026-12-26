@@ -214,7 +214,7 @@ function saveResume() {
   try {
     const r = {
       id: session.id, kind: session.kind, master: !!session.master,
-      role: session.role || '', name: session.name || '', pane: sheetPane || 'ficha', view: roomView || 'sheet'
+      role: session.role || '', name: session.name || '', pane: sheetPane || 'ficha', view: roomView || 'sheet', mode: mode || 'edit'
     };
     if (!session.master && session.kind === 'pj') r.password = session.password || '';
     sessionStorage.setItem(SS_RESUME, JSON.stringify(r));
@@ -623,11 +623,16 @@ function computeLocks() {
 /* ---------------- Modo Edição / Visualização (botão único) ---------------- */
 function setMode(m) {
   mode = m;
+  const inEdit = m === 'edit';
   document.body.classList.toggle('view-mode', m === 'view');
-  $('#modeLabel').textContent = m === 'edit' ? 'Modo Edição' : 'Modo Visualização';
-  $('#icoEdit').hidden = m !== 'edit';
-  $('#icoView').hidden = m !== 'view';
-  $('#modeToggle').setAttribute('aria-pressed', String(m === 'edit'));
+  $('#modeLabel').textContent = inEdit ? 'Modo Edição' : 'Modo Visualização';
+  /* o ícone mostra a ação: lápis (entrar em edição) no modo visualização; página (ver) no modo edição */
+  $('#icoEdit').toggleAttribute('hidden', inEdit);
+  $('#icoView').toggleAttribute('hidden', !inEdit);
+  const mt = $('#modeToggle');
+  mt.setAttribute('aria-pressed', String(inEdit));
+  mt.setAttribute('aria-label', inEdit ? 'Modo visualização' : 'Modo edição');
+  mt.title = inEdit ? 'Ir para o modo de visualização' : 'Ir para o modo de edição';
   $('#viewBanner').hidden = m !== 'view';
   refreshEditable(); computeLocks();
   $$('#invEditor select').forEach((sel) => { sel.disabled = m === 'view'; });
@@ -635,6 +640,7 @@ function setMode(m) {
   const aht = $('#aspectHelpText');
   if (aht) aht.readOnly = m === 'view';
   renderInventory();
+  if (typeof session !== 'undefined' && session) { try { saveResume(); } catch (e) {} }
 }
 /* Em visualização, apenas campos com data-keep continuam editáveis
    (HP, PD, dano/cura, consequências e extras). */
@@ -3459,6 +3465,12 @@ async function tryResumeSession() {
       try {
         const cur = currentTab(); if (cur) cur.pane = r.pane;
         showPane(r.pane, false);
+      } catch (e) {}
+    }
+    if (r.mode === 'view' || r.mode === 'edit') {
+      try {
+        setMode(r.mode);
+        toast(r.mode === 'view' ? 'Modo visualização' : 'Modo edição');
       } catch (e) {}
     }
     return true;

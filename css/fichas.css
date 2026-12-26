@@ -48,13 +48,13 @@ h1,h2,h3{margin:0}
 .brand .sub{font:600 9.5px var(--f-body);letter-spacing:1.6px;text-transform:uppercase;color:#cfcfcf;margin-top:3px}
 .tb-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
 /* alternador Ficha | Mapa no cabeçalho */
-.view-switch{display:flex;border:2px solid #fff;background:transparent;flex:0 0 auto}
-.view-btn{display:inline-flex;align-items:center;justify-content:center;background:transparent;border:0;color:#fff;padding:8px 16px;font:700 11px var(--f-body);letter-spacing:1px;text-transform:uppercase;cursor:pointer;line-height:1.2;white-space:nowrap}
+.view-switch{display:inline-flex;border:2px solid #fff;background:transparent;flex:0 0 auto;margin:10px 0 0}
+.view-btn{display:inline-flex;align-items:center;justify-content:center;background:transparent;border:0;color:#fff;padding:6px 14px;font:700 10px var(--f-body);letter-spacing:1px;text-transform:uppercase;cursor:pointer;line-height:1.2;white-space:nowrap}
 .view-btn + .view-btn{border-left:2px solid #fff}
 .view-btn:hover{background:#fff;color:var(--ink)}
 .view-btn.active{background:#fff;color:var(--ink)}
 .view-btn:focus-visible{outline:2px dashed #fff;outline-offset:2px}
-.tb-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tb-actions{display:flex;align-items:center;gap:8px;flex-wrap:nowrap}
 .tb-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;background:transparent;border:2px solid #fff;color:#fff;padding:8px 12px;font:700 10.5px var(--f-body);letter-spacing:.9px;text-transform:uppercase;cursor:pointer;transition:background .12s,color .12s}
 .tb-btn svg{width:13px;height:13px;flex:0 0 auto}
 .tb-btn:hover{background:#fff;color:var(--ink)}
@@ -62,8 +62,13 @@ h1,h2,h3{margin:0}
 .tb-btn.primary:hover{background:#e2e2e2;border-color:#e2e2e2}
 body.view-mode .tb-btn.primary{background:transparent;color:#fff;border-style:dashed}
 body.view-mode .tb-btn.primary:hover{background:#fff;color:var(--ink);border-style:solid}
-.tb-save{margin-left:auto;flex:0 0 auto;width:40px;height:38px;padding:0}
+.tb-save{margin-left:0;flex:0 0 auto;width:40px;height:38px;padding:0}
 .tb-save svg{width:18px;height:18px}
+/* botões só de ícone: voltar/sair e modo edição/visualização */
+#btnSwitch{margin-right:auto}
+#btnSwitch,#modeToggle{flex:0 0 auto;width:40px;height:38px;padding:0}
+#btnSwitch svg,#modeToggle svg{width:18px;height:18px}
+.tb-mode #modeLabel{display:none}
 
 /* ---------- Estrutura geral ---------- */
 .wrap{max-width:1020px;margin:0 auto;padding:18px 16px 70px}
@@ -406,17 +411,15 @@ body.view-mode .edit-only{display:none!important}
   .panel-body{padding:11px}
   #toolbar{padding:9px 10px 10px}
   .tb-head{margin-bottom:8px;gap:8px}
-  .brand{order:1}
-  .tb-meta{order:2}
-  .view-switch{order:3;flex:1 1 100%}
-  .view-btn{flex:1 1 0;min-height:36px;padding:8px 10px;font-size:10.5px;letter-spacing:.8px}
   .brand .sub{display:none}
   .brand .logo{font-size:18px}
   .tb-meta{gap:8px}
-  .tb-actions{display:flex;flex-wrap:nowrap;gap:7px;width:100%}
-  .tb-btn{flex:1 1 0;min-width:0;padding:9px 6px;font-size:10px;letter-spacing:.6px;min-height:40px}
-  .tb-btn.primary{padding:9px 8px;font-size:10px}
-  .tb-save{flex:0 0 44px;width:44px;margin-left:0;padding:0}
+  .tb-actions{display:flex;flex-wrap:nowrap;gap:8px;width:100%}
+  #btnSwitch,#modeToggle{flex:0 0 44px;width:44px;height:40px;min-height:40px;padding:0}
+  #btnSwitch svg,#modeToggle svg{width:18px;height:18px}
+  .tb-save{flex:0 0 44px;width:44px;margin-left:0;padding:0;min-height:40px}
+  .view-switch{margin:8px 0 0;max-width:190px}
+  .view-btn{flex:0 0 auto;min-height:30px;padding:6px 16px;font-size:10px;letter-spacing:.8px}
   #tabbar{padding:6px 8px 0;gap:5px}
   #tabList{gap:5px}
   .tab{min-width:82px;max-width:150px;padding:6px 6px;gap:5px;font-size:9.5px}

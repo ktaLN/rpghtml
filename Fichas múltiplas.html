@@ -7,8 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="dice/style.css?v=29">
-<link rel="stylesheet" href="css/fichas.css?v=29">
+<link rel="stylesheet" href="dice/style.css?v=30">
+<link rel="stylesheet" href="css/fichas.css?v=30">
 </head>
 <body class="gated">
 
@@ -36,10 +36,6 @@
         <span class="logo">FATE·MOD</span>
         <span class="sub">Multipunk · Fate Modificado</span>
       </div>
-      <div class="view-switch" id="viewSwitch" role="tablist" aria-label="Alternar entre ficha e mapa">
-        <button class="view-btn active" type="button" role="tab" aria-selected="true" data-view="sheet">Ficha</button>
-        <button class="view-btn" type="button" role="tab" aria-selected="false" data-view="map">Mapa</button>
-      </div>
       <div class="tb-meta">
         <span id="whoami"></span>
         <span id="syncStatus"></span>
@@ -47,20 +43,28 @@
       </div>
     </div>
     <div class="tb-actions">
-      <button class="tb-btn" id="btnSwitch" type="button" title="Sair para a lista de fichas">Sair</button>
-      <!-- Botão único: alterna entre Edição e Visualização -->
-      <button class="tb-btn primary" id="modeToggle" type="button" aria-pressed="true" title="Alternar entre modo Edição e modo Visualização">
+      <button class="tb-btn tb-icon" id="btnSwitch" type="button" title="Voltar / Sair" aria-label="Voltar / Sair">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M19 12H5"></path><path d="M12 19l-7-7 7-7"></path>
+        </svg>
+      </button>
+      <!-- Alterna entre modo Edição (lápis) e modo Visualização (página) -->
+      <button class="tb-btn primary tb-mode" id="modeToggle" type="button" aria-pressed="true" title="Ir para o modo de visualização" aria-label="Modo visualização">
         <svg id="icoEdit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
         </svg>
         <svg id="icoView" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
-          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle>
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path><path d="M8 13h8M8 17h6"></path>
         </svg>
         <span id="modeLabel">Modo Edição</span>
       </button>
       <button class="tb-btn tb-save" id="btnBackup" type="button" title="Salvar ficha (JSON)" aria-label="Salvar ficha em JSON">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><path d="M17 21v-8H7v8"></path><path d="M7 3v5h8"></path></svg>
       </button>
+    </div>
+    <div class="view-switch" id="viewSwitch" role="tablist" aria-label="Alternar entre ficha e mapa">
+      <button class="view-btn active" type="button" role="tab" aria-selected="true" data-view="sheet">Ficha</button>
+      <button class="view-btn" type="button" role="tab" aria-selected="false" data-view="map">Mapa</button>
     </div>
   </header>
 </div>
@@ -481,8 +485,8 @@
 <input type="file" id="fileSession" accept=".json,application/json" hidden>
 <input type="file" id="filePhoto" accept="image/*" hidden>
 
-<script src="dice/css-dice-roller.js?v=29"></script>
-<script src="js/map.js?v=29"></script>
-<script src="js/fichas.js?v=29"></script>
+<script src="dice/css-dice-roller.js?v=30"></script>
+<script src="js/map.js?v=30"></script>
+<script src="js/fichas.js?v=30"></script>
 </body>
 </html>
