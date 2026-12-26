@@ -296,6 +296,20 @@ function renderTabs() {
   });
   const cur = currentTab();
   if (cur) document.title = cur.name + ' — Multipunk';
+  requestAnimationFrame(() => revealActiveTab(false));
+}
+function revealActiveTab(smooth) {
+  const list = $('#tabList');
+  if (!list) return;
+  const btn = list.querySelector('.tab.active');
+  if (!btn) return;
+  const lr = list.getBoundingClientRect();
+  const br = btn.getBoundingClientRect();
+  if (br.left < lr.left) {
+    list.scrollTo({ left: list.scrollLeft - (lr.left - br.left) - 8, behavior: smooth ? 'smooth' : 'auto' });
+  } else if (br.right > lr.right) {
+    list.scrollTo({ left: list.scrollLeft + (br.right - lr.right) + 8, behavior: smooth ? 'smooth' : 'auto' });
+  }
 }
 function parseSavedAt(key) {
   if (!key) return null;
@@ -413,10 +427,18 @@ function wireTabs() {
     if (close) { e.preventDefault(); e.stopPropagation(); closeTab(tab.dataset.tabId); return; }
     switchTab(tab.dataset.tabId);
   });
+  /* Ao mudar largura/orientação, mantém a aba ativa visível na faixa */
+  window.addEventListener('resize', () => { requestAnimationFrame(() => revealActiveTab(false)); });
+  window.addEventListener('orientationchange', () => { setTimeout(() => revealActiveTab(false), 80); });
   /* Roda do mouse rola a faixa de abas na horizontal */
   $('#tabbar').addEventListener('wheel', (e) => {
-    if (e.deltaY) e.currentTarget.scrollLeft += e.deltaY;
-  }, { passive: true });
+    const list = $('#tabList');
+    if (!list || list.scrollWidth <= list.clientWidth + 1) return;
+    const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (!d) return;
+    list.scrollLeft += d;
+    e.preventDefault();
+  }, { passive: false });
   $('#btnNewTab').addEventListener('click', () => {
     if (MP.master) { openSheetPicker(); return; }
   });
@@ -848,6 +870,47 @@ function invItemLabel(it) {
   const q = invItemQty(it);
   return (it.name || 'Item') + (it.stack && q > 1 ? ' ×' + q : '') + (it.note ? ' — ' + it.note : '');
 }
+function invNameLineH(fs) { return fs <= 9 ? 1.08 : 1.12; }
+function fitInvItemName(el) {
+  const inner = $('.inv-item-in', el), nm = $('.inv-item-name', el);
+  if (!inner || !nm || !inner.clientHeight || !inner.clientWidth) return;
+  const ics = getComputedStyle(inner);
+  const contentH = inner.clientHeight - parseFloat(ics.paddingTop || 0) - parseFloat(ics.paddingBottom || 0);
+  const gap = parseFloat(ics.rowGap || ics.gap || 0) || 0;
+  const others = Array.prototype.filter.call(inner.children, function (c) { return c !== nm; });
+  const otherH = others.reduce(function (n, c) { return n + c.offsetHeight; }, 0);
+  const availH = Math.max(4, contentH - otherH - gap * others.length);
+  const isS1 = el.classList.contains('s1');
+  const maxFs = isS1 ? 14 : 15, minFs = isS1 ? 7 : 7.5;
+  nm.style.flex = '0 0 auto';
+  nm.style.display = 'block';
+  nm.style.webkitLineClamp = 'unset';
+  nm.style.overflow = 'visible';
+  let chosen = minFs, fits = false;
+  for (let fs = maxFs; fs >= minFs - 0.001; fs -= 0.5) {
+    nm.style.fontSize = fs + 'px';
+    nm.style.lineHeight = String(invNameLineH(fs));
+    if (nm.scrollHeight <= availH + 1) { chosen = fs; fits = true; break; }
+  }
+  nm.style.fontSize = chosen + 'px';
+  nm.style.lineHeight = String(invNameLineH(chosen));
+  if (fits) {
+    nm.style.display = 'block';
+    nm.style.webkitLineClamp = 'unset';
+    nm.style.overflow = 'visible';
+  } else {
+    /* nome muito longo para o quadro: usa o maior número de linhas que cabe, com reticências */
+    const lines = Math.max(1, Math.floor((availH + 1) / (chosen * invNameLineH(chosen))));
+    nm.style.display = '-webkit-box';
+    nm.style.webkitLineClamp = String(lines);
+    nm.style.overflow = 'hidden';
+  }
+}
+function fitInvNames() {
+  const box = $('#invContainers');
+  if (!box || !box.clientWidth) return;
+  Array.prototype.forEach.call(box.querySelectorAll('.inv-item'), fitInvItemName);
+}
 function refreshInvItemEl(c, it) {
   const el = document.querySelector('.inv-item[data-cid="' + c.id + '"][data-id="' + it.id + '"]');
   if (!el) return;
@@ -871,6 +934,7 @@ function refreshInvItemEl(c, it) {
   const sz = $('.inv-item-size', el);
   if (sz) sz.textContent = it.w + '×' + it.h;
   el.title = invItemLabel(it);
+  fitInvItemName(el);
 }
 function updateInvSelBar() {
   const bar = $('#invSelBar'); if (!bar) return;
@@ -1032,6 +1096,7 @@ function renderInventory() {
   }
   updateInvEditor();
   updateInvSelBar();
+  fitInvNames();
 }
 function openInvEditor(cid, id, focusName) {
   invSel = { cid: cid, id: id };
@@ -1368,6 +1433,16 @@ function wireInventory() {
     renderInventory(); scheduleSave();
     toast('Item removido.');
   });
+  let invFitRaf = 0;
+  const queueInvFit = () => {
+    if (invFitRaf) return;
+    invFitRaf = requestAnimationFrame(() => { invFitRaf = 0; fitInvNames(); });
+  };
+  window.addEventListener('resize', queueInvFit);
+  window.addEventListener('orientationchange', queueInvFit);
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => { try { fitInvNames(); } catch (e) {} }).catch(() => {});
+  }
 }
 
 /* ---------------- Abas da ficha (Ficha / Anotações / Inventário) ---------------- */
@@ -1690,6 +1765,15 @@ function rollContrast(hex) {
 function rollColorOf(id, fallback) {
   const own = rollColors[id] && rollColors[id].color;
   return rollHex(own) || rollHex(fallback) || ROLL_DEFAULT_COLOR;
+}
+async function saveRollColor(id, color) {
+  const c = rollHex(color) || ROLL_DEFAULT_COLOR;
+  const at = Date.now();
+  await dbPut('/public/rollColors/' + encodeURIComponent(id), { color: c, at: at });
+  rollColors[id] = { color: c, at: at };
+  rollColorSig = JSON.stringify(rollColors);
+  renderRollPool(false);
+  return c;
 }
 function rollEntryOk(r) {
   if (!r || typeof r !== 'object') return false;
@@ -2934,19 +3018,50 @@ function showMasterGate(kind) {
     if (n && !$('#gate').hidden && $('#gateHead') && $('#gateHead').textContent.includes('Mestre')) showMasterGate(kind);
   }).catch(() => {});
 }
+const cfgCollapsed = {};
 function showConfigPanel() {
   showGate();
-  $('#gateHead').innerHTML = '<h1>Config</h1><button type="button" class="gate-corner gate-gear" id="gateGear" title="Voltar" aria-label="Voltar">⚙</button>';
-  $('#gateGear').addEventListener('click', showMasterGate);
-  const body = $('#gateBody');
+  $('#gateHead').innerHTML = '<h1>Config</h1><button type="button" class="gate-corner" id="gateBack" title="Voltar" aria-label="Voltar">← Voltar</button>';
+  $('#gateBack').addEventListener('click', showMasterGate);
+  const root = document.createElement('div'); root.className = 'gate-config';
+  $('#gateBody').appendChild(root);
+  const card = (key, title) => {
+    const sec = document.createElement('section'); sec.className = 'cfg-card'; sec.dataset.cfg = key;
+    const head = document.createElement('button'); head.type = 'button'; head.className = 'cfg-head';
+    const h = document.createElement('h2'); h.textContent = title;
+    const extras = document.createElement('span'); extras.className = 'cfg-head-x';
+    const chev = document.createElement('span'); chev.className = 'cfg-chev'; chev.setAttribute('aria-hidden', 'true');
+    chev.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"></path></svg>';
+    head.append(h, extras, chev);
+    const box = document.createElement('div'); box.className = 'cfg-body';
+    sec.append(head, box);
+    const apply = () => {
+      const col = !!cfgCollapsed[key];
+      sec.classList.toggle('collapsed', col);
+      head.setAttribute('aria-expanded', col ? 'false' : 'true');
+      box.hidden = col;
+    };
+    head.addEventListener('click', () => { cfgCollapsed[key] = !cfgCollapsed[key]; apply(); });
+    apply();
+    return { sec: sec, head: head, extras: extras, box: box };
+  };
+  const pjs = Object.entries(MP.metaPlayers || {}).sort((a, b) => {
+    const oa = (MP.publicPlayers[a[0]] || {}).order, ob = (MP.publicPlayers[b[0]] || {}).order;
+    return (oa === undefined ? 50 : oa) - (ob === undefined ? 50 : ob);
+  });
 
-  const secM = document.createElement('div'); secM.className = 'gate-sec'; secM.textContent = 'Senha do mestre';
-  body.appendChild(secM);
+  /* ---- 1. Senhas ---- */
+  const cPass = card('senhas', 'Senhas');
+  root.appendChild(cPass.sec);
+
+  const mBlock = document.createElement('div'); mBlock.className = 'cfg-block';
+  const mSub = document.createElement('h3'); mSub.className = 'cfg-sub'; mSub.textContent = 'Mestre';
   const mRow = document.createElement('div'); mRow.className = 'gate-config-input';
   mRow.innerHTML = '<input id="masterNewPass" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="nova senha do mestre" aria-label="Nova senha do mestre">' +
     '<button class="gate-btn" id="masterChangeBtn" type="button">Trocar</button>';
-  body.appendChild(mRow);
-  const mMsg = document.createElement('p'); mMsg.className = 'gate-msg'; body.appendChild(mMsg);
+  const mMsg = document.createElement('p'); mMsg.className = 'gate-msg';
+  mBlock.append(mSub, mRow, mMsg);
+  cPass.box.appendChild(mBlock);
   mRow.querySelector('#masterChangeBtn').addEventListener('click', async () => {
     const inp = mRow.querySelector('#masterNewPass');
     const np = inp.value.trim();
@@ -2960,18 +3075,21 @@ function showConfigPanel() {
     btn.disabled = false;
   });
 
-  const secP = document.createElement('div'); secP.className = 'gate-sec'; secP.textContent = 'Senhas dos players';
-  body.appendChild(secP);
-  Object.entries(MP.metaPlayers || {}).sort((a, b) => {
-    const oa = (MP.publicPlayers[a[0]] || {}).order, ob = (MP.publicPlayers[b[0]] || {}).order;
-    return (oa === undefined ? 50 : oa) - (ob === undefined ? 50 : ob);
-  }).forEach(([id, m]) => {
+  const pBlock = document.createElement('div'); pBlock.className = 'cfg-block';
+  const pSub = document.createElement('h3'); pSub.className = 'cfg-sub'; pSub.textContent = 'Players';
+  pBlock.appendChild(pSub);
+  cPass.box.appendChild(pBlock);
+  if (!pjs.length) {
+    const empty = document.createElement('p'); empty.className = 'gate-sub'; empty.textContent = '—';
+    pBlock.appendChild(empty);
+  }
+  pjs.forEach(([id, m]) => {
     const row = document.createElement('div'); row.className = 'pw-row';
     row.innerHTML = '<span class="pw-name" title="' + esc(m.name || id) + '">' + esc(m.name || id) + '</span>' +
       '<input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Senha de ' + esc(m.name || id) + '">' +
       '<button class="pw-act pw-ok" type="button" title="Confirmar" aria-label="Confirmar nova senha">' + ICON_CHECK + '</button>' +
       '<button class="pw-act pw-cancel" type="button" title="Manter a senha atual" aria-label="Manter senha atual">' + ICON_X + '</button>';
-    body.appendChild(row);
+    pBlock.appendChild(row);
     const inp = row.querySelector('input'), ok = row.querySelector('.pw-ok'), cancel = row.querySelector('.pw-cancel');
     const nm = m.name || id;
     let current = '', edited = false;
@@ -3004,11 +3122,14 @@ function showConfigPanel() {
     });
   });
 
+  /* ---- 2. Lixeira (só aparece quando há NPC excluído) ---- */
   const trashed = Object.entries(MP.npcs || {}).filter(([id, n]) => n && n.deletedAt)
     .sort((a, b) => String(a[1].name || '').localeCompare(String(b[1].name || ''), 'pt-BR'));
   if (trashed.length) {
-    const secT = document.createElement('div'); secT.className = 'gate-sec'; secT.textContent = 'Lixeira';
-    body.appendChild(secT);
+    const cTrash = card('lixeira', 'Lixeira');
+    const cnt = document.createElement('span'); cnt.className = 'cfg-count'; cnt.textContent = trashed.length;
+    cTrash.extras.appendChild(cnt);
+    root.appendChild(cTrash.sec);
     trashed.forEach(([id, n]) => {
       const left = Math.max(0, Math.ceil((n.deletedAt + NPC_TRASH_MS - Date.now()) / 86400000));
       const rowT = document.createElement('div'); rowT.className = 'trash-row';
@@ -3016,7 +3137,7 @@ function showConfigPanel() {
         '<small class="trash-days">' + left + (left === 1 ? ' dia' : ' dias') + '</small>' +
         '<button class="gate-btn" type="button">Restaurar</button>' +
         '<button class="gate-btn danger" type="button">Excluir</button>';
-      body.appendChild(rowT);
+      cTrash.box.appendChild(rowT);
       const btns = rowT.querySelectorAll('button');
       btns[0].addEventListener('click', async () => {
         try { await restoreNpc(id); showConfigPanel(); }
@@ -3030,19 +3151,85 @@ function showConfigPanel() {
     });
   }
 
-  const row = document.createElement('div'); row.className = 'gate-row';
+  /* ---- 3. Fichas: criar/importar NPC ---- */
+  const cSheets = card('fichas', 'Fichas');
+  root.appendChild(cSheets.sec);
+  const actions = document.createElement('div'); actions.className = 'cfg-actions';
   const bNew = document.createElement('button'); bNew.className = 'gate-btn primary'; bNew.type = 'button'; bNew.textContent = '+ Novo NPC';
   bNew.addEventListener('click', newNpc);
   const bImp = document.createElement('button'); bImp.className = 'gate-btn'; bImp.type = 'button'; bImp.textContent = 'Importar NPC (JSON)';
   bImp.addEventListener('click', () => $('#fileJson').click());
-  const bOut = document.createElement('button'); bOut.className = 'gate-btn danger'; bOut.type = 'button'; bOut.textContent = 'Sair do mestre';
-  bOut.addEventListener('click', () => { clearResume(); clearMasterSession(); refreshMeta().then(showPlayerGate).catch(showServerOffline); });
-  row.append(bNew, bImp, bOut);
-  body.appendChild(row);
-  const row2 = document.createElement('div'); row2.className = 'gate-row';
+  actions.append(bNew, bImp);
+  cSheets.box.appendChild(actions);
+
+  /* ---- 4. Cores dos players (o mestre pode mudar a cor de cada um) ---- */
+  const cColors = card('cores', 'Cores dos players');
+  root.appendChild(cColors.sec);
+  const colorRows = {};
+  const dirtyColors = {};
+  if (!pjs.length) {
+    const empty = document.createElement('p'); empty.className = 'gate-sub'; empty.textContent = '—';
+    cColors.box.appendChild(empty);
+  }
+  pjs.forEach(([id, m]) => {
+    const nm = m.name || id;
+    const rowC = document.createElement('div'); rowC.className = 'cfg-color-row'; rowC.dataset.id = id;
+    const prevWrap = document.createElement('div'); prevWrap.className = 'cfg-color-prev';
+    const prev = document.createElement('span'); prev.className = 'roll-who'; prev.textContent = nm; prev.title = nm;
+    prevWrap.appendChild(prev);
+    const inp = document.createElement('input'); inp.type = 'color'; inp.className = 'cfg-color-input';
+    inp.setAttribute('aria-label', 'Cor de ' + nm); inp.title = 'Cor de ' + nm;
+    const save = document.createElement('button'); save.type = 'button'; save.className = 'gate-btn cfg-color-save'; save.textContent = 'Salvar';
+    let current = rollColorOf(id);
+    const paintC = () => {
+      const c = rollHex(inp.value) || ROLL_DEFAULT_COLOR;
+      prev.style.background = c;
+      prev.style.color = rollContrast(c);
+    };
+    const setColor = (c) => { current = c; inp.value = c; paintC(); };
+    setColor(current);
+    inp.addEventListener('input', paintC);
+    save.addEventListener('click', async () => {
+      const color = rollHex(inp.value) || ROLL_DEFAULT_COLOR;
+      if (color === current) { toast('A cor de ' + nm + ' não mudou.'); return; }
+      save.disabled = true;
+      try {
+        await saveRollColor(id, color);
+        dirtyColors[id] = true;
+        current = color; inp.value = color; paintC();
+        toast('Cor de ' + nm + ' salva.');
+      } catch (e) {
+        console.error(e);
+        toast('Não consegui salvar a cor: ' + e.message, 'warn');
+      }
+      save.disabled = false;
+    });
+    rowC.append(prevWrap, inp, save);
+    cColors.box.appendChild(rowC);
+    colorRows[id] = { inp: inp, save: save, set: setColor };
+  });
+  /* busca as cores atuais no servidor para o mestre ver o que está valendo */
+  if (pjs.length) {
+    dbGet('/public/rollColors').then((src) => {
+      const map = src && typeof src === 'object' ? src : {};
+      Object.keys(colorRows).forEach((id) => {
+        if (dirtyColors[id]) return;
+        const col = rollHex(map[id] && map[id].color) || ROLL_DEFAULT_COLOR;
+        rollColors[id] = { color: col, at: (map[id] && map[id].at) || 0 };
+        colorRows[id].set(col);
+      });
+      rollColorSig = JSON.stringify(rollColors);
+    }).catch(() => {});
+  }
+
+  /* ---- Rodapé: voltar / sair do mestre ---- */
+  const foot = document.createElement('div'); foot.className = 'cfg-footer';
   const back = document.createElement('button'); back.type = 'button'; back.className = 'gate-btn'; back.textContent = 'Voltar';
   back.addEventListener('click', showMasterGate);
-  row2.appendChild(back); body.appendChild(row2);
+  const bOut = document.createElement('button'); bOut.className = 'gate-btn danger'; bOut.type = 'button'; bOut.textContent = 'Sair do mestre';
+  bOut.addEventListener('click', () => { clearResume(); clearMasterSession(); refreshMeta().then(showPlayerGate).catch(showServerOffline); });
+  foot.append(back, bOut); root.appendChild(foot);
+
   purgeExpiredNpcs().then((n) => {
     if (n && !$('#gate').hidden && $('#gateHead') && $('#gateHead').textContent.includes('Config')) showConfigPanel();
   }).catch(() => {});
@@ -3246,11 +3433,7 @@ function wireRollColor() {
     const saveBtn = $('#rollColorSave');
     saveBtn.disabled = true;
     try {
-      const at = Date.now();
-      await dbPut('/public/rollColors/' + encodeURIComponent(id), { color: color, at: at });
-      rollColors[id] = { color: color, at: at };
-      rollColorSig = JSON.stringify(rollColors);
-      renderRollPool(false);
+      await saveRollColor(id, color);
       close();
       toast('Cor do nome salva.');
     } catch (e) {
