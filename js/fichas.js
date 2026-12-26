@@ -48,6 +48,7 @@ let saveTimer = null;
 let aspectHelp = ['', '', '', '', ''];
 let aspectHelpIdx = -1;
 let sheetPane = 'ficha';
+let roomView = 'sheet'; // 'sheet' (ficha/abas) | 'map' (mapa em tela própria)
 const NPC_TRASH_MS = 30 * 24 * 60 * 60 * 1000;
 
 /* Inventário — maleta estilo RE4 (bolsos/mochilas com grade própria) */
@@ -213,7 +214,7 @@ function saveResume() {
   try {
     const r = {
       id: session.id, kind: session.kind, master: !!session.master,
-      role: session.role || '', name: session.name || '', pane: sheetPane || 'ficha'
+      role: session.role || '', name: session.name || '', pane: sheetPane || 'ficha', view: roomView || 'sheet'
     };
     if (!session.master && session.kind === 'pj') r.password = session.password || '';
     sessionStorage.setItem(SS_RESUME, JSON.stringify(r));
@@ -456,6 +457,7 @@ function wireTabs() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { clearTimeout(saveTimer); persistNow(); }
     else if (session && sheetPane === 'dice') { try { fetchRollPool(true); } catch (e) {} }
+    else if (session && roomView === 'map') { try { Mapa.refresh(); } catch (e) {} }
   });
 }
 
@@ -469,7 +471,7 @@ function autoGrow(el) {
   else { el.classList.remove('scrolling'); }
   el.style.height = h + 'px';
 }
-function growAll() { $$('#sheet textarea').forEach(autoGrow); }
+function growAll() { $$('#sheet textarea').forEach((el) => { if (el.id !== 'fNotes') autoGrow(el); }); }
 
 /* ---------------- Impressão: caixas com a altura certa no papel ----------------
    A altura inline da tela vale mais que a fonte do papel e ficaria gorda. Antes de
@@ -1445,26 +1447,46 @@ function wireInventory() {
   }
 }
 
-/* ---------------- Abas da ficha (Ficha / Anotações / Inventário) ---------------- */
-function showPane(pane, save) {
-  const map = { ficha: 'paneFicha', notes: 'paneNotes', inv: 'paneInv', dice: 'paneDice' };
-  if (!map[pane]) pane = 'ficha';
-  sheetPane = pane;
-  Object.keys(map).forEach((k) => {
-    const el = document.getElementById(map[k]);
-    if (el) el.hidden = k !== pane;
-  });
-  $$('#sheetTabs .sheet-tab').forEach((b) => {
-    const on = b.dataset.pane === pane;
+/* ---------------- Ficha (abas) x Mapa (tela própria) ---------------- */
+function updateViewSwitch() {
+  const sw = $('#viewSwitch');
+  if (!sw) return;
+  $$('.view-btn', sw).forEach((b) => {
+    const on = b.dataset.view === roomView;
     b.classList.toggle('active', on);
     b.setAttribute('aria-selected', on ? 'true' : 'false');
   });
-  if (pane === 'inv') renderInventory();
-  if (pane === 'ficha') { try { growAll(); } catch (e) {} }
-  if (pane === 'dice') { try { fitDiceHist(); startRollPolling(); } catch (e) {} }
-  else { try { stopRollPolling(); } catch (e) {} }
-  if (save) { try { localStorage.setItem('fateModSheet.pane', pane); } catch (e) {} }
+  const tabsBar = $('#sheetTabs');
+  if (tabsBar) tabsBar.hidden = roomView === 'map';
+}
+function setRoomView(view, save) {
+  roomView = view === 'map' ? 'map' : 'sheet';
+  updateViewSwitch();
+  const paneMap = $('#paneMap');
+  if (roomView === 'map') {
+    document.body.classList.remove('notes-open');
+    ['paneFicha', 'paneNotes', 'paneInv', 'paneDice'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.hidden = true;
+    });
+    if (paneMap) paneMap.hidden = false;
+    try { stopRollPolling(); } catch (e) {}
+    try { Mapa.enter(); } catch (e) {}
+  } else {
+    if (paneMap) paneMap.hidden = true;
+    try { Mapa.leave(); } catch (e) {}
+    showPane(sheetPane || 'ficha', false);
+  }
+  if (save) { try { window.scrollTo(0, 0); } catch (e) {} }
   if (session) saveResume();
+}
+function wireViewSwitch() {
+  const sw = $('#viewSwitch');
+  if (!sw) return;
+  sw.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('.view-btn');
+    if (b) setRoomView(b.dataset.view, true);
+  });
 }
 function wireSheetTabs() {
   const tabs = $('#sheetTabs');
@@ -1473,6 +1495,63 @@ function wireSheetTabs() {
     const b = e.target.closest && e.target.closest('.sheet-tab');
     if (b) showPane(b.dataset.pane, true);
   });
+}
+/* abas internas da ficha: Ficha / Anotações / Inventário / Dados */
+function showPane(pane, save) {
+  if (pane === 'map') { setRoomView('map', save); return; }
+  const map = { ficha: 'paneFicha', notes: 'paneNotes', inv: 'paneInv', dice: 'paneDice' };
+  if (!map[pane]) pane = 'ficha';
+  sheetPane = pane;
+  const inMap = roomView === 'map';
+  document.body.classList.toggle('notes-open', !inMap && pane === 'notes');
+  const paneMap = $('#paneMap');
+  if (paneMap && !inMap) paneMap.hidden = true;
+  Object.keys(map).forEach((k) => {
+    const el = document.getElementById(map[k]);
+    if (el) el.hidden = inMap || k !== pane;
+  });
+  $$('#sheetTabs .sheet-tab').forEach((b) => {
+    const on = b.dataset.pane === pane;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  /* mantém a aba ativa visível quando a barra de abas rola na horizontal */
+  const tabBar = $('#sheetTabs'), tabOn = tabBar && tabBar.querySelector('.sheet-tab.active');
+  if (tabBar && tabOn) {
+    const br = tabOn.getBoundingClientRect(), wr = tabBar.getBoundingClientRect();
+    if (br.left < wr.left) tabBar.scrollLeft -= (wr.left - br.left) + 4;
+    else if (br.right > wr.right) tabBar.scrollLeft += (br.right - wr.right) + 4;
+  }
+  if (inMap) {
+    try { stopRollPolling(); } catch (e) {}
+  } else {
+    if (pane === 'inv') renderInventory();
+    if (pane === 'ficha') { try { growAll(); } catch (e) {} }
+    if (pane === 'dice') { try { fitDiceHist(); startRollPolling(); } catch (e) {} }
+    else { try { stopRollPolling(); } catch (e) {} }
+    if (pane === 'notes') requestAnimationFrame(fitNotes);
+  }
+  if (save) { try { localStorage.setItem('fateModSheet.pane', pane); } catch (e) {} }
+  if (session) saveResume();
+}
+/* Anotações ocupam a tela toda, com margem pequena embaixo (como o mapa) */
+function fitNotes() {
+  const ta = $('#fNotes');
+  if (!ta) return;
+  if (roomView !== 'sheet' || sheetPane !== 'notes') return;
+  const pane = $('#paneNotes');
+  if (!pane || pane.hidden) return;
+  const H0 = 300;
+  ta.style.height = H0 + 'px';
+  const wrap = ta.closest('.wrap');
+  const r = ta.getBoundingClientRect();
+  const topDoc = r.top + window.scrollY;
+  let contentBottom;
+  if (wrap) contentBottom = wrap.getBoundingClientRect().bottom + window.scrollY;
+  else { const pr = $('#page2').getBoundingClientRect(); contentBottom = pr.bottom + window.scrollY; }
+  const below = Math.max(0, contentBottom - (topDoc + H0));
+  const h = Math.max(180, Math.floor(window.innerHeight - topDoc - below - 10));
+  ta.style.height = h + 'px';
 }
 
 /* ---------------- Aleatorizar perícias (lista base) ---------------- */
@@ -1583,6 +1662,19 @@ const INFO = {
     title: 'Salvamento automático',
     sections: []
   },
+  map: {
+    title: 'Mapa da mesa',
+    sections: [
+      ['Só o mestre pode desenhar', 'Só o mestre pode desenhar, usar linha reta, retângulo, texto, borracha e NPCs, e mover os tokens de todos.'],
+      ['Jogadores', 'Cada jogador pode mover apenas o próprio token, usar a régua, arrastar o mapa e dar zoom. O botão de mirar centraliza na origem.'],
+      ['Grade e navegação', 'O mapa é compartilhado por todos e tem grade infinita só como referência visual: cada quadrado vale <b>1 metro</b>. Arraste com <b>Mover</b> para andar e use a roda do mouse ou pinça para o zoom.']
+    ]
+  },
+
+
+
+
+
   inv: {
     title: 'Inventário',
     sections: [
@@ -2450,11 +2542,11 @@ function wire() {
 
   /* Auto-grow + autosave globais */
   document.addEventListener('input', (e) => {
-    if (e.target.tagName === 'TEXTAREA') autoGrow(e.target);
+    if (e.target.tagName === 'TEXTAREA' && e.target.id !== 'fNotes') autoGrow(e.target);
     if (e.target.closest && e.target.closest('#sheet')) scheduleSave();
   });
   let rz = null;
-  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(growAll, 180); });
+  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { growAll(); fitNotes(); }, 180); });
 }
 
 /* =====================================================================
@@ -2805,6 +2897,11 @@ async function pollRemote() {
 function showGate() {
   clearInterval(pollTimer);
   try { stopRollPolling(); } catch (e) {}
+  roomView = 'sheet';
+  document.body.classList.remove('notes-open');
+  try { updateViewSwitch(); } catch (e) {}
+  const pmGate = $('#paneMap'); if (pmGate) pmGate.hidden = true;
+  try { Mapa.leave(); } catch (e) {}
   document.body.classList.add('gated');
   $('#gate').hidden = false;
   $('#gateHead').className = 'gate-head';
@@ -3356,7 +3453,9 @@ async function tryResumeSession() {
       await openSession({ id: r.id, kind: 'pj', role: 'player', master: false, name: meta.name || r.name || r.id, playerAes: key, salt: meta.salt, password: r.password, lastKey: rev.key }, rev.sheet);
       startPolling();
     }
-    if (r.pane && r.pane !== 'ficha') {
+    if (r.view === 'map' || r.pane === 'map') {
+      try { updateViewSwitch(); setRoomView('map', false); } catch (e) {}
+    } else if (r.pane && r.pane !== 'ficha') {
       try {
         const cur = currentTab(); if (cur) cur.pane = r.pane;
         showPane(r.pane, false);
@@ -3444,9 +3543,12 @@ function wireRollColor() {
   });
 }
 function init() {
+  try { Mapa.init(); } catch (e) { console.error(e); }
   buildSkills();
   wire();
   wireTabs();
+  wireViewSwitch();
+  updateViewSwitch();
   wireSheetTabs();
   wireInfo();
   wireAspectHelp();

@@ -47,6 +47,13 @@ h1,h2,h3{margin:0}
 .brand .logo{font:700 22px/1 var(--f-head);letter-spacing:3px}
 .brand .sub{font:600 9.5px var(--f-body);letter-spacing:1.6px;text-transform:uppercase;color:#cfcfcf;margin-top:3px}
 .tb-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+/* alternador Ficha | Mapa no cabeçalho */
+.view-switch{display:flex;border:2px solid #fff;background:transparent;flex:0 0 auto}
+.view-btn{display:inline-flex;align-items:center;justify-content:center;background:transparent;border:0;color:#fff;padding:8px 16px;font:700 11px var(--f-body);letter-spacing:1px;text-transform:uppercase;cursor:pointer;line-height:1.2;white-space:nowrap}
+.view-btn + .view-btn{border-left:2px solid #fff}
+.view-btn:hover{background:#fff;color:var(--ink)}
+.view-btn.active{background:#fff;color:var(--ink)}
+.view-btn:focus-visible{outline:2px dashed #fff;outline-offset:2px}
 .tb-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .tb-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;background:transparent;border:2px solid #fff;color:#fff;padding:8px 12px;font:700 10.5px var(--f-body);letter-spacing:.9px;text-transform:uppercase;cursor:pointer;transition:background .12s,color .12s}
 .tb-btn svg{width:13px;height:13px;flex:0 0 auto}
@@ -199,8 +206,9 @@ body.view-mode .photo-frame{cursor:default;pointer-events:none}
 
 
 /* ---------- Abas da ficha (Ficha / Inventário / Anotações) ---------- */
-.sheet-tabs{display:flex;gap:0;margin:0 0 18px;border:2px solid var(--ink);background:#fff;box-shadow:var(--shadow)}
-.sheet-tab{flex:1;min-width:0;padding:11px 8px;border:0;border-right:2px solid var(--ink);background:#fff;color:var(--ink);font:700 11px var(--f-body);letter-spacing:1.2px;text-transform:uppercase;cursor:pointer;white-space:nowrap}
+.sheet-tabs{display:flex;gap:0;margin:0 0 18px;border:2px solid var(--ink);background:#fff;box-shadow:var(--shadow);overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.sheet-tabs::-webkit-scrollbar{display:none}
+.sheet-tab{flex:1 0 auto;min-width:0;padding:11px 10px;border:0;border-right:2px solid var(--ink);background:#fff;color:var(--ink);font:700 11px var(--f-body);letter-spacing:1.2px;text-transform:uppercase;cursor:pointer;white-space:nowrap}
 .sheet-tab:last-child{border-right:0}
 .sheet-tab:hover{background:#f1f1f1}
 .sheet-tab.active{background:var(--ink);color:#fff}
@@ -398,6 +406,10 @@ body.view-mode .edit-only{display:none!important}
   .panel-body{padding:11px}
   #toolbar{padding:9px 10px 10px}
   .tb-head{margin-bottom:8px;gap:8px}
+  .brand{order:1}
+  .tb-meta{order:2}
+  .view-switch{order:3;flex:1 1 100%}
+  .view-btn{flex:1 1 0;min-height:36px;padding:8px 10px;font-size:10.5px;letter-spacing:.8px}
   .brand .sub{display:none}
   .brand .logo{font-size:18px}
   .tb-meta{gap:8px}
@@ -430,10 +442,58 @@ body.view-mode .edit-only{display:none!important}
   .trash-days{grid-column:2;grid-row:1;justify-self:end}
   .trash-row .gate-btn:first-of-type{grid-column:1;grid-row:2}
   .trash-row .gate-btn:last-of-type{grid-column:2;grid-row:2}
-  .sheet-tab{font-size:9.5px;letter-spacing:.6px;padding:10px 4px}
+  .sheet-tab{font-size:9.5px;letter-spacing:.5px;padding:10px 6px}
   .panel-h .ph-left{gap:7px}
   .inv-item{padding:1px}
   .inv-item-in{padding:1px;border-width:1.5px;box-shadow:1px 1px 0 var(--ink)}
+}
+
+/* ---------- Mapa compartilhado (grade infinita + tokens + desenho) ---------- */
+.map-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:0 0 12px}
+.map-group{display:flex;align-items:center;gap:5px;padding-right:10px;border-right:2px solid #d0d0d0}
+.map-group:last-child{border-right:0;padding-right:0}
+.map-btn{flex:0 0 auto;width:38px;height:38px;padding:0;display:inline-grid;place-items:center;border:2px solid var(--ink);background:#fff;color:var(--ink);box-shadow:2px 2px 0 var(--ink);cursor:pointer}
+.map-btn svg{display:block;width:18px;height:18px}
+.map-btn:hover{background:#f1f1f1}
+.map-btn:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--ink)}
+.map-btn.on,.map-btn[aria-pressed="true"]{background:var(--ink);color:#fff}
+.map-btn:disabled{opacity:.35;cursor:default;box-shadow:none;transform:none}
+.map-btn:disabled:hover{background:#fff;color:var(--ink)}
+.map-btn:focus-visible{outline:2px dashed var(--ink);outline-offset:2px}
+.map-stage{position:relative;height:clamp(340px,62vh,620px);border:2px solid var(--ink);background:#fff;box-shadow:var(--shadow);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#mapCanvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab;outline:none}
+/* modal de NPCs do mapa */
+.map-npc-body{display:flex;flex-direction:column;gap:12px}
+.map-npc-preview{display:flex;justify-content:center;padding:4px 0 2px}
+.map-npc-chip{flex:0 0 auto;width:46px;height:46px;display:grid;place-items:center;border-radius:50%;border:2px solid var(--ink);box-shadow:0 0 0 3px #fff,0 0 0 5px var(--ink);font:800 16px var(--f-body);line-height:1;overflow:hidden}
+.map-npc-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.map-npc-grid .full{grid-column:1/-1}
+.map-npc-grid .rc-input{height:42px}
+.map-npc-grid .rc-presets{margin:8px 0 0}
+.map-npc-list{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto}
+.map-npc-list:not(:empty){border-top:2px solid var(--ink);padding-top:10px}
+.map-npc-row{display:flex;align-items:center;gap:8px;border:1.5px solid #d0d0d0;padding:5px 7px}
+.map-npc-mini{flex:0 0 auto;width:30px;height:30px;display:grid;place-items:center;border-radius:50%;border:2px solid var(--ink);font:800 9px/1 var(--f-body);overflow:hidden;text-align:center}
+.map-npc-meta{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;line-height:1.2}
+.map-npc-meta b{font:700 13px var(--f-body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.map-npc-meta small{font:700 9px var(--f-body);letter-spacing:.6px;color:var(--muted);text-transform:uppercase}
+.map-npc-btn{flex:0 0 auto;width:32px;height:32px;padding:0;display:grid;place-items:center;border:2px solid var(--ink);background:#fff;color:var(--ink);cursor:pointer}
+.map-npc-btn svg{width:15px;height:15px}
+.map-npc-btn:hover{background:var(--ink);color:#fff}
+body.map-open .wrap{padding-bottom:10px}
+body.map-open #pMap{margin-bottom:0}
+/* anotações em tela cheia */
+body.notes-open .wrap{padding-bottom:10px}
+body.notes-open #page2{margin-bottom:0}
+body.notes-open .notes-area{min-height:0;overflow:auto;resize:none}
+@media screen and (max-width:640px){
+  .map-bar{gap:7px 8px;margin-bottom:9px}
+  .map-group{gap:3px;padding-right:6px}
+  .map-btn{width:32px;height:32px}
+  .map-btn svg{width:16px;height:16px}
+  .map-stage{height:clamp(300px,55vh,540px)}
+  .map-npc-grid{grid-template-columns:1fr}
+  .map-npc-grid .full{grid-column:auto}
 }
 
 /* ---------- Impressão (botão Imprimir) — a ficha INTEIRA em UMA folha A4 ---------- */
@@ -441,7 +501,7 @@ body.view-mode .edit-only{display:none!important}
   *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
   @page{size:A4;margin:8mm}
   body{background:#fff}
-  #topstack,#tabbar,#toolbar,#toast,#viewBanner,#storageWarn,.page2,.ops,#dmgPreview,.sheet-tabs,#paneInv,#paneNotes,.ib,.info-box,.modal{display:none!important}
+  #topstack,#tabbar,#toolbar,#toast,#viewBanner,#storageWarn,.page2,.ops,#dmgPreview,.sheet-tabs,#paneInv,#paneNotes,#paneMap,.ib,.info-box,.modal{display:none!important}
   button{display:none!important} /* nenhum botão vai pro papel */
   .edit-only{display:none!important} /* dicas, lixeiras e rodapé ficam só na tela */
   .wrap{max-width:100%;padding:0;margin:0}

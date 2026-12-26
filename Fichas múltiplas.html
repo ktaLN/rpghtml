@@ -7,8 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="dice/style.css?v=21">
-<link rel="stylesheet" href="css/fichas.css?v=21">
+<link rel="stylesheet" href="dice/style.css?v=29">
+<link rel="stylesheet" href="css/fichas.css?v=29">
 </head>
 <body class="gated">
 
@@ -35,6 +35,10 @@
       <div class="brand">
         <span class="logo">FATE·MOD</span>
         <span class="sub">Multipunk · Fate Modificado</span>
+      </div>
+      <div class="view-switch" id="viewSwitch" role="tablist" aria-label="Alternar entre ficha e mapa">
+        <button class="view-btn active" type="button" role="tab" aria-selected="true" data-view="sheet">Ficha</button>
+        <button class="view-btn" type="button" role="tab" aria-selected="false" data-view="map">Mapa</button>
       </div>
       <div class="tb-meta">
         <span id="whoami"></span>
@@ -340,8 +344,51 @@
       </div>
     </section>
   </div>
+
+  <!-- ===== Mapa compartilhado ===== -->
+  <div class="sheet-pane" id="paneMap" hidden>
+    <section class="panel" id="pMap">
+      <div class="panel-h">
+        <div class="ph-left"><span class="pnum">10</span><h2>Mapa</h2></div>
+        <button class="ib ib-dark" type="button" data-info="map" aria-haspopup="dialog" aria-label="Sobre o mapa">i</button>
+      </div>
+      <div class="panel-body">
+        <div class="map-bar" id="mapBar" role="toolbar" aria-label="Ferramentas do mapa">
+          <div class="map-group" role="group" aria-label="Ferramentas">
+            <button class="map-btn map-tool on" type="button" data-map-tool="move" aria-pressed="true" title="Mover" aria-label="Mover"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M2 12h20"></path><path d="M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"></path></svg></button>
+            <button class="map-btn map-tool" type="button" data-map-tool="draw" data-map-master aria-pressed="false" title="Desenhar" aria-label="Desenhar" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17v3z"></path><path d="M14.5 7.5l2 2"></path></svg></button>
+            <button class="map-btn map-tool" type="button" data-map-tool="line" data-map-master aria-pressed="false" title="Linha reta" aria-label="Linha reta" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19L19 5"></path><circle cx="5" cy="19" r="1.8" fill="currentColor" stroke="none"></circle><circle cx="19" cy="5" r="1.8" fill="currentColor" stroke="none"></circle></svg></button>
+            <button class="map-btn map-tool" type="button" data-map-tool="rect" data-map-master aria-pressed="false" title="Retângulo" aria-label="Retângulo" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1"></rect></svg></button>
+            <button class="map-btn map-tool" type="button" data-map-tool="text" data-map-master aria-pressed="false" title="Texto" aria-label="Texto" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14M12 6v13M9 19h6"></path></svg></button>
+            <button class="map-btn map-tool" type="button" data-map-tool="erase" data-map-master aria-pressed="false" title="Apagar" aria-label="Apagar" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 19h13"></path><path d="M4 16l9-9a2 2 0 0 1 3 0l3 3a2 2 0 0 1 0 3l-5 5H7z"></path><path d="M10 10l5 5"></path></svg></button>
+            <button class="map-btn" type="button" id="mapNpcBtn" data-map-master title="NPCs no mapa" aria-label="NPCs no mapa" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"></circle><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1"></path><path d="M19 8v6M16 11h6"></path></svg></button>
+          </div>
+          <div class="map-group" role="group" aria-label="Histórico">
+            <button class="map-btn" type="button" id="mapUndo" data-map-master title="Desfazer" aria-label="Desfazer" hidden disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"></path><path d="M4 9h9a7 7 0 0 1 7 7v3"></path></svg></button>
+            <button class="map-btn" type="button" id="mapRedo" data-map-master title="Refazer" aria-label="Refazer" hidden disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"></path><path d="M20 9h-9a7 7 0 0 0-7 7v3"></path></svg></button>
+          </div>
+          <div class="map-group" role="group" aria-label="Grossura da linha">
+            <button class="map-btn" type="button" data-map-width="2" data-map-master aria-pressed="false" title="Linha fina" aria-label="Linha fina" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M4 12h16" stroke-width="1.6"></path></svg></button>
+            <button class="map-btn on" type="button" data-map-width="3" data-map-master aria-pressed="true" title="Linha média" aria-label="Linha média" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M4 12h16" stroke-width="3"></path></svg></button>
+            <button class="map-btn" type="button" data-map-width="6" data-map-master aria-pressed="false" title="Linha grossa" aria-label="Linha grossa" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M4 12h16" stroke-width="5.5"></path></svg></button>
+          </div>
+          <div class="map-group" role="group" aria-label="Vista">
+            <button class="map-btn map-tool" type="button" data-map-tool="ruler" aria-pressed="false" title="Régua (1 quadrado = 1 m)" aria-label="Régua"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 16.5L16.5 3.5l4 4-13 13z"></path><path d="M7 13l2 2M10 10l2 2M13 7l2 2"></path></svg></button>
+            <button class="map-btn" type="button" id="mapCenter" title="Centralizar" aria-label="Centralizar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"></circle><circle cx="12" cy="12" r="1" fill="currentColor"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path></svg></button>
+          </div>
+          <div class="map-group" role="group" aria-label="Cena (JSON)">
+            <button class="map-btn" type="button" id="mapImportBtn" data-map-master title="Importar cena (JSON)" aria-label="Importar cena (JSON)" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"></path><path d="M7 9l5-5 5 5"></path><path d="M4 20h16"></path></svg></button>
+            <button class="map-btn" type="button" id="mapSaveScene" data-map-master title="Salvar cena (JSON)" aria-label="Salvar cena (JSON)" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"></path><path d="M7 10l5 5 5-5"></path><path d="M4 20h16"></path></svg></button>
+          </div>
+        </div>
+        <div class="map-stage" id="mapStage">
+          <canvas id="mapCanvas" role="img" aria-label="Mapa compartilhado da mesa"></canvas>
+        </div>
+        <input type="file" id="mapImportFile" accept=".json,application/json" hidden>
+      </div>
+    </section>
   </div>
-</main>
+  </div>
 </main>
 
 <div id="toast" role="status" aria-live="polite"></div>
@@ -402,12 +449,40 @@
   </div>
 </div>
 
+<!-- Popup de NPCs do mapa -->
+<div class="modal" id="mapNpcModal" hidden role="dialog" aria-modal="true" aria-labelledby="mapNpcTitle">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 id="mapNpcTitle">NPCs no mapa</h2>
+      <button class="modal-x" id="mapNpcClose" type="button" aria-label="Fechar">×</button>
+    </div>
+    <div class="modal-body map-npc-body">
+      <div class="map-npc-preview"><span class="map-npc-chip" id="mapNpcPreview">?</span></div>
+      <div>
+        <label class="lbl" for="mapNpcExisting">Usar NPC da mesa</label>
+        <select id="mapNpcExisting" class="field"></select>
+      </div>
+      <div class="map-npc-grid">
+        <div><label class="lbl" for="mapNpcName">Nome</label><input id="mapNpcName" class="field" type="text" maxlength="40" autocomplete="off" placeholder="Nome do NPC"></div>
+        <div><label class="lbl" for="mapNpcText">Letra / palavra</label><input id="mapNpcText" class="field" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="Ex.: G, ORC, CHEFE"></div>
+        <div class="full"><label class="lbl" for="mapNpcColor">Cor</label><input type="color" id="mapNpcColor" class="rc-input" value="#c62828"><div class="rc-presets" id="mapNpcPresets" role="group" aria-label="Cores prontas"></div></div>
+      </div>
+      <div class="gate-row">
+        <button class="gate-btn primary" id="mapNpcSave" type="button">Adicionar ao mapa</button>
+        <button class="gate-btn" id="mapNpcCancelEdit" type="button" hidden>Cancelar edição</button>
+      </div>
+      <div class="map-npc-list" id="mapNpcList"></div>
+    </div>
+  </div>
+</div>
+
 <!-- Entradas de arquivo ocultas -->
 <input type="file" id="fileJson" accept=".json,application/json" multiple hidden>
 <input type="file" id="fileSession" accept=".json,application/json" hidden>
 <input type="file" id="filePhoto" accept="image/*" hidden>
 
-<script src="dice/css-dice-roller.js?v=21"></script>
-<script src="js/fichas.js?v=21"></script>
+<script src="dice/css-dice-roller.js?v=29"></script>
+<script src="js/map.js?v=29"></script>
+<script src="js/fichas.js?v=29"></script>
 </body>
 </html>
