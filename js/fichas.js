@@ -1,0 +1,2781 @@
+'use strict';
+/* =====================================================================
+   FICHAS PARA O MESTRE — FATE CORE MODIFICADO (arquivo único)
+   - ABAS: cada aba é uma ficha independente (como no navegador). O + abre
+     outra, o × fecha, cada aba tem seu próprio autosave e nome na aba.
+   - Pirâmide de perícias 5×5: 10 blocos OBRIGATÓRIOS no nível 1 (+4×1,
+     +3×2, +2×3, +1×4); do nível 2 em diante o nível dá VAGAS LIVRES
+     (10 + 1 por nível) para usar em QUALQUER bloco com apoio, sem ordem
+     fixa. Lógica de edifício: apoio direto abaixo — tentar escrever sem
+     apoio dispara o aviso vermelho "Bloco sem apoio"
+   - HP com dano e cura, com flash vermelho/verde nos botões
+   - Página 2: folha em branco para anotações livres da sessão
+   - Consequências dinâmicas: ×1.0–×2.5 por linha + caixinha "dano";
+     o dano multiplica a SOMA ADITIVA dos × das linhas marcadas
+     (total = 1 + Σ(×−1); o total pode passar de 2,5, o × individual não)
+   - Baixar Json (com nome do personagem) / Abrir Json (carrega o arquivo nesta aba)
+   - Botão único alterna Modo Edição x Visualização (dicas só na edição)
+   ===================================================================== */
+
+/* ---------------- Atalhos e constantes ---------------- */
+const $  = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+const APP_TYPE    = 'fate-sheet-modificado';
+const APP_VERSION = 14;
+const LS_META     = 'fateModSheet.tabs.v1';       // lista de abas abertas + aba ativa
+const LS_TAB      = 'fateModSheet.tab.';          // rascunho de cada aba (uma chave por aba)
+const LS_OLD      = 'fateModSheet.autosave.v1';   // rascunho antigo (versão sem abas)
+const PD_MAX      = 3; // limite máximo fixo de Pontos de Destino
+
+/* Linhas da grade, de cima (+5) para a base (+1) — todas com 5 blocos */
+const SKILL_LEVELS = [
+  { lv: 5, name: 'Excelente' },
+  { lv: 4, name: 'Ótimo' },
+  { lv: 3, name: 'Bom' },
+  { lv: 2, name: 'Razoável' },
+  { lv: 1, name: 'Médio' }
+];
+const DEFAULT_ASPECT_LABELS = ['Conceito Alto', 'Problema', 'Aspecto 3', 'Aspecto 4', 'Aspecto 5'];
+/* Lista base de perícias — regras/pericias.txt (22 perícias) */
+const BASE_SKILLS = ['Agilidade', 'Arrombamento', 'Atletismo', 'Carisma', 'Conhecimento', 'Contatos', 'Criar', 'Enganar', 'Força', 'Furtividade', 'Hackear', 'Investigar', 'Lutar', 'Performance', 'Percepção', 'Pontaria', 'Recursos', 'Resistência Física', 'Roubo', 'Sorte', 'Sucatear', 'Vontade'];
+
+/* ---------------- Estado de execução ---------------- */
+const pd    = { cur: 3, total: PD_MAX };
+const photo = { data: null, visible: true };
+let mode    = 'edit'; // 'edit' | 'view'
+let saveTimer = null;
+let aspectHelp = ['', '', '', '', ''];
+let aspectHelpIdx = -1;
+let sheetPane = 'ficha';
+const NPC_TRASH_MS = 30 * 24 * 60 * 60 * 1000;
+
+/* Inventário — maleta estilo RE4 (bolsos/mochilas com grade própria) */
+const INV_MAX = 12;
+const INV_DEF_COLS = 8, INV_DEF_ROWS = 5;
+let invContainers = [];
+let invActive = null;
+let invSel = null;   // { cid, id }
+let invBoxEdit = null; // cid do bolso aberto para edição (mestre)
+
+/* ---------------- Vagas de perícia por nível ----------------
+   Nível 1: os 10 blocos OBRIGATÓRIOS em escada (+4×1, +3×2, +2×3, +1×4).
+   Do nível 2 em diante o nível dá VAGAS LIVRES (10 + 1 por nível): a vaga
+   vale para qualquer bloco com apoio, sem posição fixa. Quadrado completo
+   (25 perícias) no nível 16. */
+function skillCapacity(pjLevel) {
+  const lvl = Math.max(1, Math.min(20, parseInt(pjLevel, 10) || 1));
+  return Math.min(25, 9 + lvl);
+}
+/* Escada obrigatória do nível 1 (colunas 1-based): +1×4, +2×3, +3×2, +4×1 */
+function isLadder(l, c1) { return c1 <= 5 - l; }
+
+/* Helpers da grade: linhas de inputs, posição de um bloco e cascatas */
+function skillBoxes() {
+  const rows = {};
+  for (let l = 1; l <= 5; l++) rows[l] = $$('.skill-row[data-level="' + l + '"] .skill-box');
+  return rows;
+}
+function skillPos(inp) {
+  const row = inp.closest('.skill-row');
+  return {
+    l: parseInt(row.dataset.level, 10),
+    c: Array.prototype.indexOf.call(row.querySelector('.blocks').children, inp)
+  };
+}
+/* Nº de blocos preenchidos acima, na mesma coluna (apoio em cadeia) */
+function countDependents(l, c) {
+  const rows = skillBoxes(); let k = 0;
+  for (let x = l + 1; x <= 5; x++) { if (rows[x][c].value.trim() === '') break; k++; }
+  return k;
+}
+function clearStack(l, c) {
+  const rows = skillBoxes();
+  for (let x = l + 1; x <= 5; x++) { if (rows[x][c].value.trim() === '') break; rows[x][c].value = ''; }
+}
+/* Remove perícias sem apoio (p. ex., de um JSON importado) — de baixo p/ cima */
+function pruneSkills() {
+  const rows = skillBoxes(); let n = 0;
+  for (let l = 2; l <= 5; l++) {
+    rows[l].forEach((inp, c) => {
+      if (inp.value.trim() !== '' && rows[l - 1][c].value.trim() === '') { inp.value = ''; n++; }
+    });
+  }
+  return n;
+}
+
+/* ---------------- Utilitários ---------------- */
+function toast(msg, kind) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.toggle('warn', kind === 'warn');
+  t.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.remove('show'), 2800);
+}
+function download(filename, blob) {
+  const a = document.createElement('a');
+  const url = URL.createObjectURL(blob);
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+/* Nome do arquivo: nome do personagem + "Ficha RPG" + data e hora,
+   para distinguir a versão atual das antigas
+   (ex.: "Alana Corvo Ficha RPG 2026-12-17 14h32.json") */
+function backupName() {
+  const n = ($('#fName').value || '').trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ');
+  const d = new Date();
+  const p = (v) => String(v).padStart(2, '0');
+  const stamp = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) +
+                ' ' + p(d.getHours()) + 'h' + p(d.getMinutes());
+  return ((n ? n + ' ' : '') + 'Ficha RPG ' + stamp) + '.json';
+}
+function clampMult(v) {
+  v = parseFloat(String(v).replace(',', '.'));
+  if (isNaN(v)) v = 1;
+  return Math.min(2.5, Math.max(1, v));
+}
+/* Encolhe a foto (máx. 640px, JPEG) antes de guardar — cabe folgado
+   na memória do navegador e não derruba o autosave das outras abas. */
+function shrinkImage(file, maxSide, cb) {
+  const rd = new FileReader();
+  rd.onerror = () => cb(null);
+  rd.onload = () => {
+    const img = new Image();
+    img.onerror = () => cb(rd.result);
+    img.onload = () => {
+      let w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+      if (!w || !h) { cb(rd.result); return; }
+      const k = Math.min(1, maxSide / Math.max(w, h));
+      w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k));
+      const cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      const ctx = cv.getContext('2d');
+      if (!ctx) { cb(rd.result); return; }
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      try { cb(cv.toDataURL('image/jpeg', 0.82)); } catch (e) { cb(rd.result); }
+    };
+    img.src = rd.result;
+  };
+  rd.readAsDataURL(file);
+}
+
+/* =====================================================================
+   ABAS — cada aba guarda uma ficha inteira (o estado do personagem).
+   O DOM é único: ao trocar de aba, o estado da aba atual é fotografado,
+   o novo estado é aplicado na tela e cada aba persiste no autosave dela.
+   ===================================================================== */
+const tabs = [];
+let activeTabId = null;
+let idSeq = 0;
+
+function newId() {
+  return 't' + Date.now().toString(36) + '-' + (++idSeq) + Math.random().toString(36).slice(2, 5);
+}
+function currentTab() {
+  return tabs.find((t) => t.id === activeTabId) || tabs[0] || null;
+}
+function tabName(state) {
+  const n = ((state && state.name) || '').trim();
+  return n || 'Sem nome';
+}
+/* Aba sem nada escrito? Serve para reaproveitar em vez de abrir outra */
+function isEmptyState(state) {
+  if (!state) return true;
+  if ([state.name, state.description, state.extras, state.stunts, state.notes]
+      .some((v) => (v || '').trim())) return false;
+  if (Array.isArray(state.skills) && state.skills.some((r) =>
+      Array.isArray(r) && r.some((v) => (v || '').trim()))) return false;
+  if (Array.isArray(state.aspects) && state.aspects.some((a) => a && (a.text || '').trim())) return false;
+  if (invStateHasItems(state.inventory)) return false;
+  if (state.photo && state.photo.data) return false;
+  return true;
+}
+/* Fotografia o que está na tela agora (o "character" do JSON) */
+function snapshot() { return collectState().character; }
+
+function saveMeta() {
+  try {
+    localStorage.setItem(LS_META, JSON.stringify({
+      activeId: activeTabId,
+      tabs: tabs.map((t) => ({ id: t.id, name: t.name }))
+    }));
+  } catch (e) { /* cota cheia: ignora */ }
+}
+/* Grava a aba ativa na nuvem (criptografada). O localStorage só guarda uma
+   cópia local leve, sem senha, como reserva se a rede cair no meio da edição. */
+function persistNow() {
+  if (!session || loadingSheet) return;
+  const t = currentTab(); if (!t) return;
+  let sheet;
+  try { sheet = collectState(); } catch (e) { console.error(e); return; }
+  t.state = sheet.character;
+  t.name = tabName(t.state);
+  saveMeta();
+  setTabLabel(t);
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  if (session.dirty || !session.lastKey || session.editSeq) {
+    cloudSave(sheet, session, session.editSeq || 0);
+  }
+}
+/* Aviso fixo: este navegador/endereço não está guardando a memória local */
+let storageWarnedOnce = false;
+function storageWarn(msg) {
+  const el = $('#storageWarn'); if (!el) return;
+  el.hidden = false;
+  el.innerHTML = '<b>O navegador não está guardando o rascunho.</b> ' + (msg ||
+    'Ao fechar ou recarregar, as abas somem. Salve a ficha antes de sair.');
+  if (!storageWarnedOnce) {
+    storageWarnedOnce = true;
+    toast('Sem memória local neste navegador — salve a ficha antes de sair.', 'warn');
+  }
+}
+/* Teste rápido de escrita/leitura do localStorage */
+function storageOK() {
+  try {
+    localStorage.setItem('__fateTest', '1');
+    const ok = localStorage.getItem('__fateTest') === '1';
+    localStorage.removeItem('__fateTest');
+    return ok;
+  } catch (e) { return false; }
+}
+function setTabLabel(t) {
+  const node = $('#tabList [data-tab-id="' + t.id + '"] .tname');
+  if (node) node.textContent = t.name;
+  const btn = $('#tabList [data-tab-id="' + t.id + '"]');
+  if (btn) btn.title = t.name;
+  if (t.id === activeTabId) document.title = t.name + ' — Multipunk';
+}
+function renderTabs() {
+  const list = $('#tabList');
+  list.innerHTML = '';
+  tabs.forEach((t) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tab' + (t.id === activeTabId ? ' active' : '');
+    b.dataset.tabId = t.id;
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', String(t.id === activeTabId));
+    b.title = t.name;
+    const name = document.createElement('span');
+    name.className = 'tname';
+    name.textContent = t.name;
+    b.appendChild(name);
+    if (tabs.length > 1 || (t.session && t.session.master)) {
+      const x = document.createElement('span');
+      x.className = 'tab-x';
+      x.dataset.close = '1';
+      x.setAttribute('role', 'button');
+      x.setAttribute('aria-label', 'Fechar a aba ' + t.name);
+      x.textContent = '×';
+      b.appendChild(x);
+    }
+    list.appendChild(b);
+  });
+  const cur = currentTab();
+  if (cur) document.title = cur.name + ' — Multipunk';
+}
+function parseSavedAt(key) {
+  if (!key) return null;
+  const ts = parseInt(String(key).slice(0, 13), 10);
+  return (isFinite(ts) && ts > 1000000000000) ? ts : null;
+}
+function openTab(state) { return null; }
+function activateTab(t) {
+  clearInterval(pollTimer);
+  session = t.session || null;
+  loadingSheet = true;
+  try { applyState(t.state || {}); } finally { loadingSheet = false; }
+  document.body.classList.remove('gated');
+  $('#gate').hidden = true;
+  $('#gateBody').innerHTML = '';
+  document.body.classList.toggle('is-master', !!(session && session.master));
+  if (session) {
+    $('#whoami').textContent = session.master ? ('Mestre · ' + session.name) : session.name;
+    document.title = t.name + ' — Multipunk';
+    lastSavedAt = parseSavedAt(session.lastKey);
+    setSyncStatus(lastSavedAt ? ('salvo ' + hhmm(new Date(lastSavedAt))) : 'novo');
+    startPolling();
+  } else {
+    $('#whoami').textContent = '';
+    setSyncStatus('');
+  }
+  renderTabs();
+  setMode('edit');
+  showPane(t.pane || 'ficha');
+  renderPD(); growAll(); computeLocks();
+  window.scrollTo(0, 0);
+  if (session) setTimeout(() => { if (session === t.session) pollRemote(); }, 400);
+}
+function switchTab(id) {
+  if (id === activeTabId) return;
+  const target = tabs.find((t) => t.id === id);
+  if (!target) return;
+  if (session) {
+    const cur = currentTab();
+    if (cur) cur.pane = sheetPane;
+    persistNow();
+  }
+  activeTabId = id;
+  activateTab(target);
+  saveMeta();
+}
+function closeTab(id) {
+  const i = tabs.findIndex((t) => t.id === id);
+  if (i < 0) return;
+  const t = tabs[i];
+  const isMaster = !!(t.session && t.session.master) || MP.master;
+  if (!isMaster && tabs.length <= 1) { toast('Deixe pelo menos uma aba aberta.', 'warn'); return; }
+  const wasActive = id === activeTabId;
+  if (wasActive) {
+    clearTimeout(saveTimer);
+    if (t.session) persistNow();
+  }
+  tabs.splice(i, 1);
+  try { localStorage.removeItem(LS_TAB + id); } catch (e) {}
+  if (!tabs.length) {
+    clearInterval(pollTimer);
+    session = null;
+    activeTabId = null;
+    renderTabs(); saveMeta();
+    refreshMeta().then(() => { if (MP.master) showMasterGate(); else showPlayerGate(); }).catch(showServerOffline);
+    return;
+  }
+  if (wasActive) {
+    const next = tabs[Math.min(i, tabs.length - 1)];
+    activeTabId = next.id;
+    activateTab(next);
+  } else {
+    renderTabs();
+  }
+  saveMeta();
+}
+function openSheetPicker() {
+  const body = $('#sheetPickerBody');
+  if (!body) return;
+  body.innerHTML = '';
+  const pjs = Object.entries(MP.metaPlayers || {}).sort((a, b) => {
+    const oa = (MP.publicPlayers[a[0]] || {}).order, ob = (MP.publicPlayers[b[0]] || {}).order;
+    return (oa === undefined ? 50 : oa) - (ob === undefined ? 50 : ob);
+  });
+  const npcs = Object.entries(MP.npcs || {}).filter(([id, n]) => n && !n.deletedAt)
+    .sort((a, b) => String(a[1].name || '').localeCompare(String(b[1].name || ''), 'pt-BR'));
+  const section = (title, rows, kind) => {
+    const sec = document.createElement('div');
+    sec.className = 'picker-sec'; sec.textContent = title;
+    body.appendChild(sec);
+    if (!rows.length) {
+      const p = document.createElement('p'); p.className = 'gate-sub'; p.textContent = '—';
+      body.appendChild(p); return;
+    }
+    rows.forEach(([id, m]) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'picker-item';
+      const isOpen = tabs.some((t) => t.session && t.session.id === id && t.session.kind === kind);
+      b.innerHTML = '<span>' + esc(m.name || id) + '</span>' + (isOpen ? '<small>aberta</small>' : '');
+      b.addEventListener('click', () => { closeModals(); openForMaster(id, kind); });
+      body.appendChild(b);
+    });
+  };
+  section('Players', pjs, 'pj');
+  section('NPCs', npcs, 'npc');
+  openModal($('#sheetPickerModal'));
+}
+function wireTabs() {
+  $('#tabList').addEventListener('click', (e) => {
+    const close = e.target.closest && e.target.closest('.tab-x');
+    const tab = e.target.closest && e.target.closest('.tab');
+    if (!tab) return;
+    if (close) { e.preventDefault(); e.stopPropagation(); closeTab(tab.dataset.tabId); return; }
+    switchTab(tab.dataset.tabId);
+  });
+  /* Roda do mouse rola a faixa de abas na horizontal */
+  $('#tabbar').addEventListener('wheel', (e) => {
+    if (e.deltaY) e.currentTarget.scrollLeft += e.deltaY;
+  }, { passive: true });
+  $('#btnNewTab').addEventListener('click', () => {
+    if (MP.master) { openSheetPicker(); return; }
+  });
+  const spc = $('#sheetPickerClose');
+  if (spc) spc.addEventListener('click', closeModals);
+  const spm = $('#sheetPickerModal');
+  if (spm) spm.addEventListener('click', (e) => { if (e.target === e.currentTarget) closeModals(); });
+  window.addEventListener('beforeunload', () => {
+    clearTimeout(saveTimer);
+    persistNow();
+  });
+  /* No Android o beforeunload quase nunca dispara: pagehide/visibilitychange
+     são os eventos em que dá para gravar antes de sair do app. */
+  window.addEventListener('pagehide', () => { clearTimeout(saveTimer); persistNow(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { clearTimeout(saveTimer); persistNow(); }
+  });
+}
+
+/* ---------------- Textareas que crescem sozinhos ---------------- */
+function autoGrow(el) {
+  if (!el || el.tagName !== 'TEXTAREA') return;
+  const maxH = parseInt(el.dataset.maxH, 10) || 0; // ex.: aspectos limitados a ~2,5 linhas
+  el.style.height = 'auto';
+  let h = el.scrollHeight;
+  if (maxH && h > maxH) { h = maxH; el.classList.add('scrolling'); }
+  else { el.classList.remove('scrolling'); }
+  el.style.height = h + 'px';
+}
+function growAll() { $$('#sheet textarea').forEach(autoGrow); }
+
+/* ---------------- Impressão: caixas com a altura certa no papel ----------------
+   A altura inline da tela vale mais que a fonte do papel e ficaria gorda. Antes de
+   imprimir o JS conta as linhas do texto (métricas da tela, que sempre encaixam mais
+   que as do papel) e escreve no atributo rows — o CSS de impressão usa height:auto e
+   a caixa nasce do tamanho do conteúdo, sem atravessar borda. Depois devolve tudo. */
+let _printRows = null;
+window.addEventListener('beforeprint', () => {
+  if (_printRows) return; // já imprimindo: não sobrescreve o snapshot original
+  _printRows = $$('#sheet textarea').map((t) => t.getAttribute('rows') || '');
+  $$('#sheet textarea').forEach((t) => {
+    const lh = parseFloat(getComputedStyle(t).lineHeight) || 20;
+    t.rows = Math.max(1, Math.ceil(t.scrollHeight / lh));
+  });
+});
+window.addEventListener('afterprint', () => {
+  if (!_printRows) return;
+  $$('#sheet textarea').forEach((t, i) => {
+    if (_printRows[i]) t.setAttribute('rows', _printRows[i]);
+    else t.removeAttribute('rows');
+  });
+  _printRows = null;
+});
+
+/* ---------------- Grade de perícias 5×5 ---------------- */
+function buildSkills() {
+  const pyr = $('#pyramid');
+  SKILL_LEVELS.forEach(({ lv, name }) => {
+    const row = document.createElement('div');
+    row.className = 'skill-row';
+    row.dataset.level = lv;
+
+    const tag = document.createElement('div');
+    tag.className = 'lvl-tag';
+    tag.innerHTML = '<b>+' + lv + '</b><i>' + name + '</i>';
+
+    const blocks = document.createElement('div');
+    blocks.className = 'blocks';
+    for (let i = 0; i < 5; i++) {
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'skill-box';
+      inp.autocomplete = 'off';
+      inp.setAttribute('aria-label', 'Perícia +' + lv + ' — coluna ' + (i + 1));
+      blocks.appendChild(inp);
+    }
+    row.append(tag, blocks);
+    pyr.appendChild(row);
+  });
+
+  /* Guarda o valor anterior para restaurar se o usuário cancelar a remoção */
+  $('#pyramid').addEventListener('focusin', (e) => {
+    if (e.target.classList && e.target.classList.contains('skill-box')) e.target.dataset.prev = e.target.value;
+  });
+  /* Digitar recalcula suportes; apagar com dependentes acima pede confirmação */
+  $('#pyramid').addEventListener('input', (e) => {
+    const t = e.target;
+    if (!t.classList || !t.classList.contains('skill-box') || mode === 'view') return;
+    if (t.value.trim() === '' && (t.dataset.prev || '') !== '') {
+      const pos = skillPos(t);
+      const dep = countDependents(pos.l, pos.c);
+      if (dep > 0) {
+        const ok = window.confirm('Remover esta perícia também limpará ' + dep + ' bloco(s) acima que usavam ela como apoio. Continuar?');
+        if (!ok) { t.value = t.dataset.prev; computeLocks(); t.focus(); return; }
+        clearStack(pos.l, pos.c);
+        toast(dep + ' bloco(s) acima perderam o apoio e foram limpos.');
+      }
+    }
+    computeLocks(); scheduleSave();
+  });
+  /* Clicar em bloco indisponível explica o porquê (só no modo edição) */
+  $('#pyramid').addEventListener('click', (e) => {
+    const t = e.target;
+    if (!t.classList || !t.classList.contains('skill-box') || mode === 'view') return;
+    if (t.classList.contains('filled')) return;
+    if (t.classList.contains('nosupport')) {
+      toast('Bloco sem apoio — preencha primeiro o bloco diretamente abaixo deste.', 'warn');
+    } else if (t.classList.contains('locked')) {
+      const lvl = Math.max(1, Math.min(20, parseInt($('#fLevel').value, 10) || 1));
+      toast(lvl === 1
+        ? 'Bloqueado — no nível 1 só a escada de 10 pode ser escrita. A partir do nível 2 as vagas ficam livres.'
+        : 'Bloqueado — sem vagas: o nível ' + lvl + ' permite ' + skillCapacity(lvl) + ' perícias. Suba de nível para liberar +1 vaga.');
+    }
+  });
+}
+
+/* Regras da pirâmide:
+   1) Nível 1: só a escada de 10 blocos (+4×1, +3×2, +2×3, +1×4) pode ser
+      escrita. Do nível 2 em diante o nível dá VAGAS LIVRES (10 + 1 por
+      nível): enquanto houver vaga, qualquer bloco com apoio aceita texto,
+      sem posição fixa — acabando as vagas, os vazios mostram "bloqueado".
+      Blocos já preenchidos nunca travam (protege fichas antigas/importadas).
+   2) Lógica de edifício: a base (+1) escreve sempre; acima, só se o bloco
+      da MESMA coluna, na linha de baixo, estiver preenchido — tentar
+      escrever sem apoio dispara o aviso vermelho "Bloco sem apoio". */
+function computeLocks() {
+  const rows = skillBoxes();
+
+  const lvl = Math.max(1, Math.min(20, parseInt($('#fLevel').value, 10) || 1));
+  const cap = skillCapacity(lvl);
+  let filled = 0;
+  for (let l = 1; l <= 5; l++) rows[l].forEach((inp) => { if (inp.value.trim() !== '') filled++; });
+  const temVaga = filled < cap;
+
+  for (let l = 1; l <= 5; l++) {
+    rows[l].forEach((inp, c) => {
+      const hasText = inp.value.trim() !== '';
+      const support = l === 1 || rows[l - 1][c].value.trim() !== '';
+      /* Liberado = escada do nível 1 (sempre) ou vaga livre (nv. 2+, qualquer bloco) */
+      const unlocked = hasText || isLadder(l, c + 1) || (lvl >= 2 && temVaga);
+      const canWrite = hasText || (unlocked && support);
+
+      inp.classList.toggle('filled', hasText);
+      inp.classList.toggle('locked', !hasText && !unlocked);
+      inp.classList.toggle('nosupport', !hasText && unlocked && !support);
+      inp.readOnly = mode === 'view' || !canWrite;
+
+      if (canWrite) inp.removeAttribute('tabindex');
+      else inp.tabIndex = -1;
+
+      if (mode === 'view') { inp.placeholder = ''; inp.title = ''; return; }
+      if (!hasText && !unlocked) {
+        inp.placeholder = 'bloqueado';
+        inp.title = lvl === 1
+          ? 'Bloqueado — no nível 1 só a escada de 10 pode ser escrita; a partir do nível 2 as vagas ficam livres.'
+          : 'Bloqueado — sem vagas: o nível ' + lvl + ' permite ' + cap + ' perícias e você já usou ' + filled + '.';
+      } else if (!hasText && !support) {
+        /* fica em branco: o aviso "Bloco sem apoio" só aparece ao tentar usar */
+        inp.placeholder = '';
+        inp.title = 'Bloco sem apoio — preencha primeiro o bloco diretamente abaixo.';
+      } else {
+        inp.placeholder = l === 1 ? 'Perícia…' : '';
+        inp.title = '';
+      }
+    });
+  }
+
+  /* Contador de vagas (Perícias em uso: X/N) */
+  const capBox = $('#skillCapBox'), capNum = $('#skillCap');
+  if (capNum) {
+    capNum.textContent = filled + '/' + cap;
+    capBox.classList.toggle('over', filled > cap);
+    capBox.title = filled > cap ? 'Há mais perícias do que o nível permite — suba de nível ou remova algumas.' : '';
+  }
+  const randBtn = $('#btnRandSkills');
+  if (randBtn) randBtn.hidden = !(filled === 0 && mode === 'edit' && session && session.kind === 'npc');
+}
+
+/* ---------------- Modo Edição / Visualização (botão único) ---------------- */
+function setMode(m) {
+  mode = m;
+  document.body.classList.toggle('view-mode', m === 'view');
+  $('#modeLabel').textContent = m === 'edit' ? 'Modo Edição' : 'Modo Visualização';
+  $('#icoEdit').hidden = m !== 'edit';
+  $('#icoView').hidden = m !== 'view';
+  $('#modeToggle').setAttribute('aria-pressed', String(m === 'edit'));
+  $('#viewBanner').hidden = m !== 'view';
+  refreshEditable(); computeLocks();
+  $$('#invEditor select').forEach((sel) => { sel.disabled = m === 'view'; });
+  if (m === 'view') invBoxEdit = null;
+  const aht = $('#aspectHelpText');
+  if (aht) aht.readOnly = m === 'view';
+  renderInventory();
+}
+/* Em visualização, apenas campos com data-keep continuam editáveis
+   (HP, PD, dano/cura, consequências e extras). */
+function refreshEditable() {
+  $$('#sheet input, #sheet textarea').forEach((el) => {
+    if (el.dataset.keep !== undefined) { el.readOnly = false; return; }
+    if (el.classList.contains('skill-box')) return; // resolvido em computeLocks()
+    el.readOnly = (mode === 'view');
+  });
+}
+
+/* ---------------- Pontos de Destino (máximo fixo 3) ---------------- */
+function renderPD() {
+  $('#pdCur').textContent = pd.cur;
+  $('#pdTotal').textContent = pd.total;
+  $('#pdMinus').disabled = pd.cur <= 0;
+  $('#pdPlus').disabled = pd.cur >= pd.total;
+}
+
+/* ---------------- HP: dano e cura ---------------- */
+function hpVals() {
+  return {
+    cur: Math.max(0, parseInt($('#hpCur').value, 10) || 0),
+    tot: Math.max(0, parseInt($('#hpTot').value, 10) || 0)
+  };
+}
+function clampHP() {
+  const { cur, tot } = hpVals();
+  $('#hpTot').value = tot;
+  $('#hpCur').value = Math.min(cur, tot);
+}
+function flash(el) {
+  el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump');
+}
+function flashBtn(el, cls) {
+  el.classList.remove('flash-red', 'flash-green'); void el.offsetWidth; el.classList.add(cls);
+}
+/* Multiplicador do dano: soma ADITIVA dos extras das consequências MARCADAS.
+   Cada × conta só o que passa de 1 (2,0 → +1,0; 1,5 → +0,5):
+   total = 1 + (×₁−1) + (×₂−1)… O total pode passar de 2,5; o × individual não. */
+function computeDmgMult() {
+  let total = 1; const parts = [];
+  $$('#conseqList .conseq').forEach((row) => {
+    const cb = $('.c-apply input', row);
+    if (!cb || !cb.checked) return;
+    if (!$('textarea', row).value.trim()) return;
+    const m = clampMult($('.mult input', row).value);
+    if (m <= 1) return;
+    parts.push(m - 1);
+    total += m - 1;
+  });
+  total = Math.round(total * 10) / 10; /* mata poeira de ponto flutuante */
+  return { total: total, parts: parts };
+}
+function fmtMult(v) { return v.toFixed(1).replace('.', ','); }
+function fmtNum(v) { return Number.isInteger(v) ? String(v) : fmtMult(v); }
+/* Lembrete fixo enquanto o dano está digitado: "5 × (1 + 1,0 + 0,5) = 12,5 → 13" */
+function updateDmgPreview() {
+  const pv = $('#dmgPreview'); if (!pv) return;
+  const n = Math.max(0, parseInt($('#dmgIn').value, 10) || 0);
+  if (n <= 0) { pv.hidden = true; return; }
+  const { total, parts } = computeDmgMult();
+  pv.hidden = false;
+  if (total > 1) {
+    const exact = n * total;
+    const aplicado = Math.max(1, Math.round(exact));
+    const conta = '<b>' + n + '</b> × (1 + ' + parts.map(fmtMult).join(' + ') + ')';
+    pv.classList.add('warn');
+    /* seta só quando o arredondamento muda o número (12,5 → 13; 10 fica 10) */
+    pv.innerHTML = exact === aplicado
+      ? conta + ' = <b>' + aplicado + '</b> de dano'
+      : conta + ' = ' + fmtNum(exact) + ' → <b>' + aplicado + '</b> de dano';
+  } else {
+    pv.classList.remove('warn');
+    pv.textContent = n + ' de dano direto no HP';
+  }
+}
+function applyDamage() {
+  const n = Math.max(0, parseInt($('#dmgIn').value, 10) || 0);
+  if (n <= 0) { toast('Informe quantos pontos de dano foram recebidos.'); return; }
+  const { total } = computeDmgMult();
+  const aplicado = Math.max(1, Math.round(n * total));
+  clampHP();
+  const { tot } = hpVals();
+  const novo = Math.max(0, (parseInt($('#hpCur').value, 10) || 0) - aplicado);
+  $('#hpCur').value = novo;
+  $('#dmgIn').value = '';
+  updateDmgPreview();
+  flash($('#hpCur')); flashBtn($('#btnDmg'), 'flash-red'); scheduleSave();
+  toast(total > 1
+    ? 'Dano aplicado: ' + n + ' × ' + fmtMult(total) + ' = −' + aplicado + ' HP (' + novo + '/' + tot + ').'
+    : 'Dano aplicado: −' + aplicado + ' HP (' + novo + '/' + tot + ').');
+}
+function applyHeal() {
+  const n = Math.max(0, parseInt($('#healIn').value, 10) || 0);
+  if (n <= 0) { toast('Informe quantos pontos serão curados.'); return; }
+  clampHP();
+  const { tot } = hpVals();
+  const novo = Math.min(tot, (parseInt($('#hpCur').value, 10) || 0) + n);
+  $('#hpCur').value = novo;
+  $('#healIn').value = '';
+  flash($('#hpCur')); flashBtn($('#btnHeal'), 'flash-green'); scheduleSave();
+  toast('Cura aplicada: +' + n + ' HP (' + novo + '/' + tot + ').');
+}
+
+/* ---------------- Consequências dinâmicas (multiplicador ×1.0–×2.5) ---------------- */
+const ICON_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"></path><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"></path><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>';
+const ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"></path></svg>';
+const ICON_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>';
+function conseqRow(n, c) {
+  c = c || {};
+  const div = document.createElement('div');
+  div.className = 'conseq';
+  div.innerHTML =
+    '<span class="tag">Linha ' + n + '</span>' +
+    '<label class="c-apply" title="Marque para o × desta consequência entrar na conta do próximo dano">' +
+      '<input type="checkbox" data-keep aria-label="Aplicar a linha ' + n + ' ao dano">' +
+      '<span>dano</span>' +
+    '</label>' +
+    '<textarea class="field" rows="1" data-keep data-max-h="52" placeholder="Condição ou dano persistente…"></textarea>' +
+    '<span class="mult" title="Multiplicador de dano (×1.0 a ×2.5)">' +
+      '<i aria-hidden="true">×</i>' +
+      '<input type="number" min="1" max="2.5" step="0.1" placeholder="1.0" data-keep aria-label="Multiplicador de dano da linha ' + n + '">' +
+    '</span>' +
+    '<button class="conseq-del edit-only" type="button" title="Excluir esta consequência" aria-label="Excluir a linha ' + n + '">' + ICON_TRASH + '</button>';
+  $('textarea', div).value = c.text || '';
+  $('.mult input', div).value = clampMult(c.mult).toFixed(1);
+  if (c.applied) { $('.c-apply input', div).checked = true; div.classList.add('on'); }
+  return div;
+}
+function renderConsequences(list) {
+  const box = $('#conseqList');
+  box.innerHTML = '';
+  /* Lista vazia ([]) é preservada — o padrão de 4 linhas só vale quando não há lista */
+  const src = Array.isArray(list)
+    ? list
+    : [{ mult: 1, text: '' }, { mult: 1, text: '' }, { mult: 1, text: '' }, { mult: 1, text: '' }];
+  src.forEach((c, i) => box.appendChild(conseqRow(i + 1, c)));
+  updateDmgPreview();
+}
+function renumberConseqs() {
+  $$('#conseqList .conseq').forEach((row, i) => { $('.tag', row).textContent = 'Linha ' + (i + 1); });
+}
+/* ---------------- Inventário — maleta estilo RE4 (vários bolsos/mochilas) ---------------- */
+function invNewId() { return 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+function invIsMaster() { return !!(session && session.master); }
+function invStateHasItems(raw) {
+  if (!raw) return false;
+  if (Array.isArray(raw)) return raw.length > 0;
+  if (Array.isArray(raw.containers)) return raw.containers.some((c) => c && Array.isArray(c.items) && c.items.length);
+  return false;
+}
+function invDefaultContainers() {
+  return [{ id: invNewId(), name: 'Bolso 1', cols: INV_DEF_COLS, rows: INV_DEF_ROWS, items: [] }];
+}
+function invFitsIn(items, cols, rows, x, y, w, h, ignoreId) {
+  if (x < 0 || y < 0 || x + w > cols || y + h > rows) return false;
+  return !items.some((o) => o.id !== ignoreId && x < o.x + o.w && x + w > o.x && y < o.y + o.h && y + h > o.y);
+}
+function invFindSpotIn(items, cols, rows, w, h) {
+  for (let y = 0; y <= rows - h; y++) {
+    for (let x = 0; x <= cols - w; x++) {
+      if (invFitsIn(items, cols, rows, x, y, w, h, null)) return { x: x, y: y };
+    }
+  }
+  return null;
+}
+function invSanitizeItems(raw, cols, rows, seen) {
+  const out = [];
+  const arr = Array.isArray(raw) ? raw : [];
+  arr.forEach((r) => {
+    if (!r || typeof r !== 'object') return;
+    const w = Math.max(1, Math.min(cols, parseInt(r.w, 10) || 1));
+    const h = Math.max(1, Math.min(rows, parseInt(r.h, 10) || 1));
+    let x = Math.max(0, Math.min(cols - w, parseInt(r.x, 10) || 0));
+    let y = Math.max(0, Math.min(rows - h, parseInt(r.y, 10) || 0));
+    let id = (typeof r.id === 'string' && r.id) ? r.id : invNewId();
+    while (seen.has(id)) id = invNewId();
+    seen.add(id);
+    const it = { id: id, name: String(r.name == null ? 'Item' : r.name), x: x, y: y, w: w, h: h, note: String(r.note == null ? '' : r.note) };
+    if (!invFitsIn(out, cols, rows, x, y, w, h, null)) {
+      const spot = invFindSpotIn(out, cols, rows, w, h);
+      if (spot) { it.x = spot.x; it.y = spot.y; }
+    }
+    out.push(it);
+  });
+  return out;
+}
+function invSanitize(raw) {
+  const seen = new Set();
+  const mk = (r, idx) => {
+    const cols = Math.max(1, Math.min(INV_MAX, parseInt(r.cols, 10) || INV_DEF_COLS));
+    const rows = Math.max(1, Math.min(INV_MAX, parseInt(r.rows, 10) || INV_DEF_ROWS));
+    let id = (typeof r.id === 'string' && r.id) ? r.id : invNewId();
+    while (seen.has(id)) id = invNewId();
+    seen.add(id);
+    return {
+      id: id,
+      name: String(r.name == null || r.name === '' ? ('Bolso ' + (idx + 1)) : r.name),
+      cols: cols, rows: rows,
+      items: invSanitizeItems(r.items, cols, rows, seen)
+    };
+  };
+  /* formato antigo: lista de itens numa grade 8×6 vira um bolso */
+  if (Array.isArray(raw)) {
+    return [{ id: invNewId(), name: 'Bolso 1', cols: 8, rows: 6, items: invSanitizeItems(raw, 8, 6, seen) }];
+  }
+  if (raw && typeof raw === 'object' && Array.isArray(raw.containers)) {
+    return raw.containers.map((r, i) => (r && typeof r === 'object') ? mk(r, i) : null).filter(Boolean);
+  }
+  return invDefaultContainers();
+}
+function invContainer(cid) { return invContainers.find((c) => c.id === cid) || null; }
+function invFits(c, x, y, w, h, ignoreId) { return invFitsIn(c.items, c.cols, c.rows, x, y, w, h, ignoreId); }
+function invFindSpot(c, w, h) { return invFindSpotIn(c.items, c.cols, c.rows, w, h); }
+function invSelected() {
+  if (!invSel) return null;
+  const c = invContainer(invSel.cid); if (!c) return null;
+  const it = c.items.find((o) => o.id === invSel.id); if (!it) return null;
+  return { c: c, it: it };
+}
+function invItemLabel(it) { return (it.name || 'Item') + (it.note ? ' — ' + it.note : ''); }
+function refreshInvItemEl(c, it) {
+  const el = document.querySelector('.inv-item[data-cid="' + c.id + '"][data-id="' + it.id + '"]');
+  if (!el) return;
+  const nm = $('.inv-item-name', el);
+  if (nm) nm.textContent = it.name || 'Item';
+  el.title = invItemLabel(it);
+}
+function fillSelect(sel, max, val, suffix) {
+  if (!sel) return;
+  sel.innerHTML = '';
+  for (let n = 1; n <= max; n++) {
+    const o = document.createElement('option');
+    o.value = String(n); o.textContent = n + (suffix || '');
+    sel.appendChild(o);
+  }
+  if (val) sel.value = String(val);
+}
+function updateInvEditor() {
+  const ed = $('#invEditor'); if (!ed) return;
+  const sel = invSelected();
+  if (!sel) { ed.hidden = true; return; }
+  const c = sel.c, it = sel.it;
+  ed.hidden = false;
+  $('#invEdTitle').textContent = (mode === 'view' ? 'Item' : 'Editar item') + ' — ' + (c.name || 'Bolso');
+  fillSelect($('#invW'), c.cols, it.w, ' quadr.');
+  fillSelect($('#invH'), c.rows, it.h, ' quadr.');
+  $('#invName').value = it.name || '';
+  $('#invNote').value = it.note || '';
+  const ro = mode === 'view';
+  $('#invName').readOnly = ro;
+  $('#invNote').readOnly = ro;
+  $('#invW').disabled = ro;
+  $('#invH').disabled = ro;
+  autoGrow($('#invNote'));
+}
+function renderInventory() {
+  const box = $('#invContainers'); if (!box) return;
+  box.innerHTML = '';
+  if (!invContainers.some((c) => c.id === invActive)) invActive = invContainers.length ? invContainers[0].id : null;
+  const master = invIsMaster();
+  let totalItems = 0, totalUsed = 0, totalCells = 0;
+  invContainers.forEach((c) => {
+    const used = c.items.reduce((n, it) => n + it.w * it.h, 0);
+    totalItems += c.items.length; totalUsed += used; totalCells += c.cols * c.rows;
+    const wrap = document.createElement('div');
+    wrap.className = 'inv-box' + (c.id === invActive ? ' active' : '');
+    wrap.dataset.cid = c.id;
+
+    const head = document.createElement('div');
+    head.className = 'inv-box-head';
+    const title = document.createElement('div');
+    title.className = 'inv-box-title';
+    const b = document.createElement('b'); b.textContent = c.name || 'Bolso';
+    const sz = document.createElement('span'); sz.className = 'inv-box-size'; sz.textContent = c.cols + '×' + c.rows;
+    title.append(b, sz);
+    head.appendChild(title);
+    if (master) {
+      const eb = document.createElement('button');
+      eb.type = 'button';
+      eb.className = 'btn tiny edit-only inv-master';
+      eb.dataset.act = 'edit-box';
+      eb.textContent = invBoxEdit === c.id ? 'Fechar edição' : 'Editar bolso';
+      head.appendChild(eb);
+    }
+    wrap.appendChild(head);
+
+    if (master && invBoxEdit === c.id && mode === 'edit') {
+      const ed = document.createElement('div');
+      ed.className = 'inv-box-edit edit-only inv-master';
+      ed.innerHTML =
+        '<div class="inv-box-edit-row">' +
+          '<div><label class="lbl">Nome do bolso</label><input class="field inv-box-name" type="text" autocomplete="off" placeholder="Ex.: Bolso esquerdo, Mochila…"></div>' +
+          '<div class="inv-fld-sm"><label class="lbl">Largura</label><select class="field inv-box-cols"></select></div>' +
+          '<div class="inv-fld-sm"><label class="lbl">Altura</label><select class="field inv-box-rows"></select></div>' +
+        '</div>' +
+        '<div class="inv-ed-actions"><button class="btn tiny inv-box-del" type="button">Excluir bolso</button></div>';
+      $('.inv-box-name', ed).value = c.name || '';
+      fillSelect($('.inv-box-cols', ed), INV_MAX, c.cols, '');
+      fillSelect($('.inv-box-rows', ed), INV_MAX, c.rows, '');
+      wrap.appendChild(ed);
+    }
+
+    const grid = document.createElement('div');
+    grid.className = 'inv-grid';
+    grid.dataset.cid = c.id;
+    grid.style.gridTemplateColumns = 'repeat(' + c.cols + ',1fr)';
+    grid.style.gridTemplateRows = 'repeat(' + c.rows + ',1fr)';
+    grid.style.aspectRatio = c.cols + '/' + c.rows;
+    for (let y = 0; y < c.rows; y++) {
+      for (let x = 0; x < c.cols; x++) {
+        const cell = document.createElement('div');
+        cell.className = 'inv-cell';
+        cell.dataset.x = String(x); cell.dataset.y = String(y);
+        grid.appendChild(cell);
+      }
+    }
+    c.items.forEach((it) => {
+      const el = document.createElement('div');
+      const selected = invSel && invSel.cid === c.id && invSel.id === it.id;
+      el.className = 'inv-item' + (it.w === 1 && it.h === 1 ? ' s1' : '') + (selected ? ' sel' : '');
+      el.dataset.id = it.id;
+      el.dataset.cid = c.id;
+      el.style.left = (it.x / c.cols * 100) + '%';
+      el.style.top = (it.y / c.rows * 100) + '%';
+      el.style.width = (it.w / c.cols * 100) + '%';
+      el.style.height = (it.h / c.rows * 100) + '%';
+      const inner = document.createElement('div');
+      inner.className = 'inv-item-in';
+      const nm = document.createElement('span');
+      nm.className = 'inv-item-name';
+      nm.textContent = it.name || 'Item';
+      inner.appendChild(nm);
+      if (it.w > 1 || it.h > 1) {
+        const s = document.createElement('span');
+        s.className = 'inv-item-size';
+        s.textContent = it.w + '×' + it.h;
+        inner.appendChild(s);
+      }
+      el.appendChild(inner);
+      el.title = invItemLabel(it);
+      grid.appendChild(el);
+    });
+    wrap.appendChild(grid);
+    box.appendChild(wrap);
+  });
+  if (!invContainers.length) {
+    const p = document.createElement('p');
+    p.className = 'inv-empty';
+    p.textContent = 'Sem bolsos.';
+    box.appendChild(p);
+  }
+  updateInvEditor();
+}
+function openInvEditor(cid, id, focusName) {
+  invSel = { cid: cid, id: id };
+  invActive = cid;
+  renderInventory();
+  if (focusName) {
+    setTimeout(() => { try { const inp = $('#invName'); inp.focus(); inp.select(); } catch (e) {} }, 30);
+  } else {
+    setTimeout(() => { try { const ed = $('#invEditor'); if (ed && !ed.hidden) ed.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {} }, 30);
+  }
+}
+function closeInvEditor() {
+  invSel = null;
+  const ed = $('#invEditor'); if (ed) ed.hidden = true;
+  $$('.inv-item.sel').forEach((el) => el.classList.remove('sel'));
+}
+function wireInventory() {
+  const box = $('#invContainers');
+  if (!box) return;
+  box.addEventListener('click', (e) => {
+    const btnEdit = e.target.closest && e.target.closest('[data-act="edit-box"]');
+    if (btnEdit) {
+      const wrap = btnEdit.closest('.inv-box');
+      const cid = wrap && wrap.dataset.cid;
+      if (!cid) return;
+      invBoxEdit = (invBoxEdit === cid) ? null : cid;
+      invActive = cid;
+      renderInventory();
+      if (invBoxEdit) setTimeout(() => { try { const inp = $('.inv-box[data-cid="' + cid + '"] .inv-box-name'); if (inp) { inp.focus(); inp.select(); } } catch (err) {} }, 30);
+      return;
+    }
+    const btnDel = e.target.closest && e.target.closest('.inv-box-del');
+    if (btnDel) {
+      if (!invIsMaster() || mode !== 'edit') return;
+      const wrap = btnDel.closest('.inv-box');
+      const cid = wrap && wrap.dataset.cid;
+      const c = invContainer(cid);
+      if (!c) return;
+      const msg = 'Excluir o bolso "' + (c.name || 'Bolso') + '"' + (c.items.length ? ' e seus ' + c.items.length + ' item(ns)' : '') + '?';
+      if (!window.confirm(msg)) return;
+      invContainers = invContainers.filter((o) => o.id !== cid);
+      if (invSel && invSel.cid === cid) closeInvEditor();
+      if (invActive === cid) invActive = invContainers.length ? invContainers[0].id : null;
+      if (invBoxEdit === cid) invBoxEdit = null;
+      renderInventory(); scheduleSave();
+      toast('Bolso excluído.');
+      return;
+    }
+    const elItem = e.target.closest && e.target.closest('.inv-item');
+    if (elItem) {
+      if (mode === 'view') openInvEditor(elItem.dataset.cid, elItem.dataset.id, false);
+      return;
+    }
+    const cell = e.target.closest && e.target.closest('.inv-cell');
+    if (!cell || mode !== 'edit') return;
+    const grid = cell.closest('.inv-grid');
+    const cid = grid && grid.dataset.cid;
+    const c = invContainer(cid);
+    if (!c) return;
+    const x = parseInt(cell.dataset.x, 10), y = parseInt(cell.dataset.y, 10);
+    if (!invFits(c, x, y, 1, 1, null)) return;
+    const it = { id: invNewId(), name: '', x: x, y: y, w: 1, h: 1, note: '' };
+    c.items.push(it);
+    invActive = c.id;
+    renderInventory();
+    openInvEditor(c.id, it.id, true);
+    scheduleSave();
+  });
+  box.addEventListener('input', (e) => {
+    const t = e.target;
+    if (!t.classList) return;
+    if (t.classList.contains('inv-box-name')) {
+      if (!invIsMaster() || mode !== 'edit') return;
+      const wrap = t.closest('.inv-box'); const c = wrap && invContainer(wrap.dataset.cid);
+      if (!c) return;
+      c.name = t.value;
+      const b = wrap.querySelector('.inv-box-head .inv-box-title b');
+      if (b) b.textContent = t.value || 'Bolso';
+      scheduleSave();
+    }
+  });
+  box.addEventListener('change', (e) => {
+    const t = e.target;
+    if (!t.classList) return;
+    if (t.classList.contains('inv-box-cols') || t.classList.contains('inv-box-rows')) {
+      if (!invIsMaster() || mode !== 'edit') return;
+      const wrap = t.closest('.inv-box'); const c = wrap && invContainer(wrap.dataset.cid);
+      if (!c) return;
+      const cols = t.classList.contains('inv-box-cols') ? (parseInt(t.value, 10) || c.cols) : c.cols;
+      const rows = t.classList.contains('inv-box-rows') ? (parseInt(t.value, 10) || c.rows) : c.rows;
+      const fits = c.items.every((it) => it.x + it.w <= cols && it.y + it.h <= rows);
+      if (!fits) {
+        toast('Não cabe — remova ou mova os itens que ficam fora antes de diminuir o bolso.', 'warn');
+        t.value = String(t.classList.contains('inv-box-cols') ? c.cols : c.rows);
+        return;
+      }
+      c.cols = cols; c.rows = rows;
+      renderInventory(); scheduleSave();
+      toast('Bolso: ' + cols + '×' + rows + '.');
+    }
+  });
+  box.addEventListener('pointerdown', (e) => {
+    if (mode !== 'edit') return;
+    const el = e.target.closest && e.target.closest('.inv-item');
+    if (!el) return;
+    const grid = el.closest('.inv-grid');
+    const c = invContainer(grid && grid.dataset.cid);
+    if (!c) return;
+    const it = c.items.find((o) => o.id === el.dataset.id);
+    if (!it) return;
+    e.preventDefault();
+    invActive = c.id;
+    const rect = grid.getBoundingClientRect();
+    const cw = rect.width / c.cols, ch = rect.height / c.rows;
+    const start = { px: e.clientX, py: e.clientY, x: it.x, y: it.y };
+    let moved = false, cand = { x: it.x, y: it.y }, valid = true;
+    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    el.classList.add('dragging');
+    const move = (ev) => {
+      const dx = Math.round((ev.clientX - start.px) / cw);
+      const dy = Math.round((ev.clientY - start.py) / ch);
+      if (!moved && (Math.abs(ev.clientX - start.px) > 4 || Math.abs(ev.clientY - start.py) > 4)) moved = true;
+      if (!moved) return;
+      const nx = Math.max(0, Math.min(c.cols - it.w, start.x + dx));
+      const ny = Math.max(0, Math.min(c.rows - it.h, start.y + dy));
+      cand = { x: nx, y: ny };
+      valid = invFits(c, nx, ny, it.w, it.h, it.id);
+      el.style.left = (nx / c.cols * 100) + '%';
+      el.style.top = (ny / c.rows * 100) + '%';
+      el.classList.toggle('bad', !valid);
+    };
+    const end = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      el.classList.remove('dragging', 'bad');
+      if (!moved) { openInvEditor(c.id, it.id, false); return; }
+      if (valid && (cand.x !== it.x || cand.y !== it.y)) {
+        it.x = cand.x; it.y = cand.y;
+        renderInventory();
+        scheduleSave();
+      } else {
+        if (!valid) toast('Não cabe aí — outro item ocupa o espaço.', 'warn');
+        renderInventory();
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  });
+  $('#invEdClose').addEventListener('click', closeInvEditor);
+  $('#invDone').addEventListener('click', closeInvEditor);
+  $('#btnInvAdd').addEventListener('click', () => {
+    if (mode !== 'edit') return;
+    const c = invContainer(invActive) || invContainers[0];
+    if (!c) { toast(invIsMaster() ? 'Crie um bolso primeiro em “+ Bolso / mochila”.' : 'Nenhum bolso no inventário.', 'warn'); return; }
+    const spot = invFindSpot(c, 1, 1);
+    if (!spot) { toast('Não cabe outro item 1×1 em ' + (c.name || 'Bolso') + '.', 'warn'); return; }
+    const it = { id: invNewId(), name: '', x: spot.x, y: spot.y, w: 1, h: 1, note: '' };
+    c.items.push(it);
+    invActive = c.id;
+    renderInventory();
+    openInvEditor(c.id, it.id, true);
+    scheduleSave();
+  });
+  $('#btnInvAddBox').addEventListener('click', () => {
+    if (!invIsMaster() || mode !== 'edit') return;
+    const c = { id: invNewId(), name: 'Bolso ' + (invContainers.length + 1), cols: INV_DEF_COLS, rows: INV_DEF_ROWS, items: [] };
+    invContainers.push(c);
+    invActive = c.id;
+    invBoxEdit = c.id;
+    renderInventory(); scheduleSave();
+    toast('Bolso adicionado — ajuste nome e tamanho.');
+    setTimeout(() => { try { const inp = $('.inv-box[data-cid="' + c.id + '"] .inv-box-name'); if (inp) { inp.focus(); inp.select(); } } catch (err) {} }, 40);
+  });
+  $('#invName').addEventListener('input', () => {
+    const sel = invSelected(); if (!sel || mode === 'view') return;
+    sel.it.name = $('#invName').value;
+    refreshInvItemEl(sel.c, sel.it);
+    scheduleSave();
+  });
+  $('#invNote').addEventListener('input', () => {
+    const sel = invSelected(); if (!sel || mode === 'view') return;
+    sel.it.note = $('#invNote').value;
+    refreshInvItemEl(sel.c, sel.it);
+    scheduleSave();
+  });
+  const applySize = () => {
+    const sel = invSelected(); if (!sel || mode === 'view') return;
+    const c = sel.c, it = sel.it;
+    const w = parseInt($('#invW').value, 10) || it.w;
+    const h = parseInt($('#invH').value, 10) || it.h;
+    if (!invFits(c, it.x, it.y, w, h, it.id)) {
+      toast('Não cabe nesse tamanho na posição atual — mova o item ou diminua.', 'warn');
+      $('#invW').value = String(it.w); $('#invH').value = String(it.h);
+      return;
+    }
+    it.w = w; it.h = h;
+    renderInventory(); scheduleSave();
+  };
+  $('#invW').addEventListener('change', applySize);
+  $('#invH').addEventListener('change', applySize);
+  $('#invRotate').addEventListener('click', () => {
+    const sel = invSelected(); if (!sel || mode === 'view') return;
+    const c = sel.c, it = sel.it;
+    const w = it.h, h = it.w;
+    if (!invFits(c, it.x, it.y, w, h, it.id)) { toast('Não cabe virado aqui — mova o item antes.', 'warn'); return; }
+    it.w = w; it.h = h;
+    renderInventory(); scheduleSave();
+  });
+  $('#invDelete').addEventListener('click', () => {
+    const sel = invSelected(); if (!sel || mode === 'view') return;
+    const c = sel.c, it = sel.it;
+    if (!window.confirm('Remover "' + (it.name || 'Item') + '" do bolso?')) return;
+    c.items = c.items.filter((o) => o.id !== it.id);
+    closeInvEditor();
+    renderInventory(); scheduleSave();
+    toast('Item removido.');
+  });
+}
+
+/* ---------------- Abas da ficha (Ficha / Anotações / Inventário) ---------------- */
+function showPane(pane, save) {
+  const map = { ficha: 'paneFicha', notes: 'paneNotes', inv: 'paneInv', dice: 'paneDice' };
+  if (!map[pane]) pane = 'ficha';
+  sheetPane = pane;
+  Object.keys(map).forEach((k) => {
+    const el = document.getElementById(map[k]);
+    if (el) el.hidden = k !== pane;
+  });
+  $$('#sheetTabs .sheet-tab').forEach((b) => {
+    const on = b.dataset.pane === pane;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  if (pane === 'inv') renderInventory();
+  if (pane === 'ficha') { try { growAll(); } catch (e) {} }
+  if (save) { try { localStorage.setItem('fateModSheet.pane', pane); } catch (e) {} }
+}
+function wireSheetTabs() {
+  const tabs = $('#sheetTabs');
+  if (!tabs) return;
+  tabs.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('.sheet-tab');
+    if (b) showPane(b.dataset.pane, true);
+  });
+}
+
+/* ---------------- Aleatorizar perícias (lista base) ---------------- */
+function randomizeSkills(count) {
+  if (!session || session.kind !== 'npc') return;
+  count = count || 10;
+  const total = Math.max(1, Math.min(BASE_SKILLS.length, count));
+  const heights = [4, 3, 2, 1, 0];
+  let sum = 10;
+  const pick = (n) => rollDie(n) - 1;
+  while (sum > total) {
+    const cols = [0, 1, 2, 3].filter((c) => heights[c] > 0);
+    heights[cols[pick(cols.length)]]--; sum--;
+  }
+  while (sum < total) {
+    const cols = [0, 1, 2, 3, 4].filter((c) => heights[c] < 5);
+    heights[cols[pick(cols.length)]]++; sum++;
+  }
+  const names = BASE_SKILLS.slice();
+  for (let i = names.length - 1; i > 0; i--) {
+    const j = pick(i + 1);
+    const tmp = names[i]; names[i] = names[j]; names[j] = tmp;
+  }
+  const rows = skillBoxes();
+  for (let l = 1; l <= 5; l++) rows[l].forEach((inp) => { inp.value = ''; });
+  let k = 0;
+  for (let c = 0; c < 5; c++) {
+    for (let l = 1; l <= heights[c]; l++) {
+      if (rows[l] && rows[l][c]) rows[l][c].value = names[k++] || '';
+    }
+  }
+  computeLocks();
+  scheduleSave();
+  toast('Perícias aleatorizadas.');
+}
+function wireSkillRandom() {
+  const btn = $('#btnRandSkills');
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    if (mode !== 'edit') return;
+    if (!session || session.kind !== 'npc') return;
+    randomizeSkills(10);
+  });
+}
+
+/* ---------------- Popups: informação (i) e dados ---------------- */
+const INFO = {
+  ident: {
+    title: 'Identidade',
+    sections: [
+      ['Nome', 'Só identifica a ficha e dá nome à aba. Não tem efeito mecânico.'],
+      ['Nível', 'Define quantas perícias cabem: <b>9 + nível</b> (máximo 25 no nível 16). No nível 1 valem os 10 blocos em escada; do nível 2 em diante cada nível libera <b>+1 vaga livre</b> em qualquer bloco com apoio.'],
+      ['PD — Pontos de Destino', 'Pool de 3, recarregado no começo de cada sessão. <b>Invocar</b> um aspecto custa 1 PD. <b>Forçar</b> um aspecto rende 1 PD se você aceitar a complicação, ou custa 1 PD se recusar.'],
+      ['Descrição', 'Aparência, história, personalidade, sotaque — texto livre. Não entra em rolagem; serve para lembrar quem é o personagem.'],
+      ['Foto', 'Opcional. Clique no quadro para enviar uma imagem ou em Remover foto para tirar. A foto fica guardada na nuvem junto com a ficha.']
+    ]
+  },
+  aspects: {
+    title: 'Aspectos',
+    sections: [
+      ['O que são', 'Frases que definem o personagem — conceito, problema, vínculos, posses marcantes. Quando um aspecto combina com a cena, pode dar <b>+2</b>, <b>rerrolagem</b> ou <b>permissão narrativa</b>.'],
+      ['Invocar e forçar', 'Invocar um aspecto custa 1 PD. Forçar rende 1 PD se você aceitar a complicação, ou custa 1 PD se recusar.'],
+      ['Rótulos', 'São 5 espaços; os rótulos (Conceito Alto, Problema, Aspecto 3…) são editáveis. Use-os para lembrar o papel de cada aspecto.']
+    ]
+  },
+  skills: {
+    title: 'Perícias — Pirâmide 5×5',
+    sections: [
+      ['Como rola', 'Some a perícia no <b>d20</b> contra a dificuldade definida pela mesa. Perícias customizadas valem se combinadas com o mestre.'],
+      ['Pirâmide', 'No nível 1 a pirâmide é obrigatória: 1 perícia em +4, 2 em +3, 3 em +2 e 4 em +1 — os 10 blocos em escada.'],
+      ['Vagas por nível', 'Cada nível acima do 1 dá <b>+1 vaga livre</b> para qualquer bloco com apoio. Vagas = <b>9 + nível</b> (máximo 25 no nível 16).'],
+      ['Apoio', 'Só preencha um bloco se o bloco diretamente abaixo, na mesma coluna, estiver preenchido. Apagar um bloco apaga quem dependia dele.']
+    ]
+  },
+  extras: {
+    title: 'Extras',
+    sections: [
+      ['O que vai aqui', 'Equipamento, magias, veículos, contatos e poderes — tudo que não é perícia nem façanha.'],
+      ['Regras', 'Poder pago com PD (como a hipnose) entra aqui e não conta como façanha. Equipamento com efeito mecânico relevante é tratado como façanha.'],
+      ['Itens', 'Itens com espaço e quantidade vão na aba <b>Inventário</b>.']
+    ]
+  },
+  stunts: {
+    title: 'Façanhas (Stunts)',
+    sections: [
+      ['O que são', 'Habilidades especiais do personagem. Façanhas passivas valem.'],
+      ['Limite', 'A mesa usa <b>3 façanhas ativas por ficha</b>; ao subir de nível dá para criar uma nova ou ativar uma guardada.'],
+      ['Formato', 'Padrão: <b>nome, efeito, duração e recarga</b>. Tempo sempre em turnos: “Dura 3 turnos.”, “Recarga: 2 turnos.” ou “Recarga: 1 cena.”.']
+    ]
+  },
+  vitals: {
+    title: 'HP & Consequências',
+    sections: [
+      ['HP', 'Total e atual. Dano e cura alteram o HP atual. Zerar o HP não é morte automática: o mestre decide narrativamente.'],
+      ['Receber dano', 'Digite o dano do golpe. Se houver consequências marcadas com ×, o total é multiplicado e arredondado, e sai direto do HP atual.'],
+      ['Receber cura', 'Soma ao HP atual sem passar do total.'],
+      ['Consequências', 'Cada linha é um aspecto com multiplicador de dano <b>×1,0 a ×2,5</b>. Marque <b>dano</b> nas que valem para o próximo golpe. Consequência <b>local</b> só multiplica dano naquele local; <b>geral</b> multiplica qualquer dano. Dura até ser tratada.'],
+      ['Multiplicador', 'Os multiplicadores somam de forma aditiva: ×1,4 + ×1,2 = ×1,6. O total pode passar de 2,5; o × individual não.']
+    ]
+  },
+  notes: {
+    title: 'Anotações',
+    sections: [
+      ['Anotações', 'Espaço livre para resumo da sessão, pistas, NPCs conhecidos, combinações fechadas, planos, tesouros, dívidas e ideias. Não tem efeito mecânico.']
+    ]
+  },
+  sync: {
+    title: 'Salvamento automático',
+    sections: []
+  },
+  inv: {
+    title: 'Inventário',
+    sections: [
+      ['Bolsos e mochilas', 'O inventário é uma maleta estilo RE4 dividida em bolsos/mochilas. Cada bolso tem seu próprio tamanho (largura × altura em quadradinhos). O mestre pode criar, redimensionar, renomear e excluir bolsos.'],
+      ['Itens', 'Clique num quadradinho vazio ou em <b>+ Item</b> para adicionar; arraste para mover; clique no item para editar nome, tamanho e anotação; use <b>Virar</b> para girar.'],
+      ['Tamanho', 'Cada item ocupa um retângulo de quadradinhos (ex.: 1×1, 2×3). Itens não podem se sobrepor nem sair do bolso.'],
+      ['Mestre', 'Só o mestre vê os controles <b>Editar bolso</b> e <b>+ Bolso / mochila</b>. Jogadores continuam podendo adicionar, mover e editar itens nos bolsos que existem.']
+    ]
+  }
+};
+function openModal(el) {
+  if (!el) return;
+  $$('.modal').forEach((m) => { if (m !== el) m.hidden = true; });
+  el.hidden = false;
+}
+function closeModals() { $$('.modal').forEach((m) => { m.hidden = true; }); }
+function openInfo(key) {
+  const data = INFO[key];
+  if (!data) return;
+  $('#infoModalTitle').textContent = data.title;
+  const body = $('#infoModalBody');
+  body.innerHTML = '';
+  let sections = data.sections;
+  if (key === 'sync') {
+    const when = lastSavedAt
+      ? (new Date(lastSavedAt).toLocaleDateString('pt-BR') + ' ' + hhmm(new Date(lastSavedAt)))
+      : '—';
+    sections = [
+      ['Salvamento automático', 'A ficha salva sozinha na nuvem alguns segundos depois de cada edição.'],
+      ['Último salvamento', when]
+    ];
+  }
+  if (key === 'inv') {
+    let totalItems = 0, totalUsed = 0, totalCells = 0;
+    invContainers.forEach((c) => {
+      const used = c.items.reduce((n, it) => n + it.w * it.h, 0);
+      totalItems += c.items.length; totalUsed += used; totalCells += c.cols * c.rows;
+    });
+    let html = invContainers.length + (invContainers.length === 1 ? ' bolso' : ' bolsos') +
+      ' · ' + totalItems + (totalItems === 1 ? ' item' : ' itens') +
+      ' · ' + totalUsed + '/' + totalCells + ' quadrinhos';
+    if (invContainers.length) {
+      html += '<br>' + invContainers.map((c) => {
+        const used = c.items.reduce((n, it) => n + it.w * it.h, 0);
+        return '<b>' + esc(c.name || 'Bolso') + '</b> (' + c.cols + '×' + c.rows + '): ' +
+          c.items.length + (c.items.length === 1 ? ' item' : ' itens') + ' · ' + used + '/' + (c.cols * c.rows);
+      }).join('<br>');
+    }
+    sections = [['Contagem', html]].concat(sections);
+  }
+  sections.forEach(([h, t]) => {
+    const sec = document.createElement('div');
+    sec.className = 'info-sec';
+    const hh = document.createElement('h3'); hh.textContent = h;
+    const pp = document.createElement('p'); pp.innerHTML = t;
+    sec.append(hh, pp);
+    body.appendChild(sec);
+  });
+  openModal($('#infoModal'));
+  setTimeout(() => { try { $('#infoModalClose').focus(); } catch (e) {} }, 30);
+}
+/* ---------------- Aspectos: "quando usar" (migra das anotações antigas) ---------------- */
+function splitAspectNotes(notes, aspects) {
+  const helps = aspects.map(() => '');
+  if (!notes) return { notes: notes || '', helps: helps };
+  const m = /(^|\n)---\s*Aspectos:\s*quando usar\s*---\s*\n([\s\S]*?)(?=\n---\s|\n===|$)/i.exec(notes);
+  if (!m) return { notes: notes, helps: helps };
+  const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ').trim();
+  m[2].split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean).forEach((block) => {
+    const lines = block.split('\n');
+    const head = lines[0].replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const body = lines.slice(1).join('\n').trim();
+    const idx = aspects.findIndex((a) =>
+      (norm(a.text) && norm(a.text) === norm(head)) ||
+      (norm(a.label) && norm(a.label) === norm(head)));
+    if (idx >= 0 && !helps[idx]) helps[idx] = body;
+  });
+  const before = notes.slice(0, m.index);
+  const after = notes.slice(m.index + m[0].length);
+  const cleaned = (before + '\n' + after).replace(/\n{3,}/g, '\n\n').trim();
+  return { notes: cleaned, helps: helps };
+}
+function openAspectHelp(idx) {
+  const a = $$('.aspect')[idx];
+  if (!a) return;
+  aspectHelpIdx = idx;
+  const label = ($('.aspect-label', a).value || '').trim();
+  $('#aspectModalTitle').textContent = 'Aspecto 0' + (idx + 1) + (label ? ' — ' + label : '');
+  const ta = $('#aspectHelpText');
+  ta.value = aspectHelp[idx] || '';
+  ta.readOnly = mode === 'view';
+  openModal($('#aspectModal'));
+  if (mode === 'edit') setTimeout(() => { try { ta.focus(); } catch (e) {} }, 30);
+}
+function wireAspectHelp() {
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('.aspect-ib');
+    if (!b) return;
+    openAspectHelp(parseInt(b.dataset.aspect, 10) || 0);
+  });
+  $('#aspectModalClose').addEventListener('click', closeModals);
+  $('#aspectModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeModals(); });
+  $('#aspectHelpText').addEventListener('input', () => {
+    if (aspectHelpIdx < 0 || mode === 'view') return;
+    aspectHelp[aspectHelpIdx] = $('#aspectHelpText').value;
+    scheduleSave();
+  });
+}
+
+function wireInfo() {
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('.ib[data-info]');
+    if (!b) return;
+    openInfo(b.dataset.info);
+  });
+  const sb = $('#syncInfoBtn');
+  if (sb) sb.addEventListener('click', () => openInfo('sync'));
+  $('#infoModalClose').addEventListener('click', closeModals);
+  $('#infoModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeModals(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModals(); });
+}
+function rollDie(sides) {
+  const max = Math.floor(4294967296 / sides) * sides;
+  const a = new Uint32Array(1);
+  let v;
+  do { crypto.getRandomValues(a); v = a[0]; } while (v >= max);
+  return (v % sides) + 1;
+}
+function wireDice() {
+  if (!$('#diceStage')) return;
+  const SIDES = [4, 6, 8, 10, 12, 20, 100];
+  const pool = {};
+  SIDES.forEach((s) => { pool[s] = 0; });
+  let roller = null, logical = [], rolling = false;
+  const stage = $('#diceStage');
+
+  function initRoller() {
+    if (roller) return;
+    if (!(window.DiceRoller && window.DiceRoller.DiceRoller)) return;
+    roller = new window.DiceRoller.DiceRoller(stage, 66);
+    roller.updateSettings({
+      theme: 'theme-solid',
+      baseColor: '#ffffff',
+      secondaryColor: '#101010',
+      textColor: '#101010',
+      animation: 'standard',
+      randomizeAnimation: true,
+      speed: 1.4,
+      layoutMode: 'grid',
+      dragEnabled: false,
+      textScale: 1.35
+    });
+  }
+  /* Gira o dado já com a face final fixada: o resultado é sorteado antes,
+     o cubo/poliedro gira em volta e assenta direto na face sorteada. */
+  function spinDie(die, sides) {
+    const result = rollDie(sides);
+    die.resultElement.style.transition = 'none';
+    die.setResult(result);
+    const r = (n) => Math.floor(Math.random() * n);
+    const sign = () => (r(2) ? 1 : -1);
+    const sx = (2 + r(4)) * 360 * sign();
+    const sy = (2 + r(4)) * 360 * sign();
+    const sz = (1 + r(3)) * 360 * sign();
+    const amp = 5 + r(9);
+    const kf = [
+      { transform: 'translate(0px, 0px) rotateX(0deg) rotateY(0deg) rotateZ(0deg)' },
+      { transform: 'translate(' + (sign() * amp) + 'px,' + (sign() * amp) + 'px) rotateX(' + Math.round(sx * 0.35) + 'deg) rotateY(' + Math.round(sy * 0.45) + 'deg) rotateZ(' + Math.round(sz * 0.4) + 'deg)', offset: 0.28 },
+      { transform: 'translate(' + (sign() * amp) + 'px,' + (sign() * amp) + 'px) rotateX(' + Math.round(sx * 0.7) + 'deg) rotateY(' + Math.round(sy * 0.75) + 'deg) rotateZ(' + Math.round(sz * 0.7) + 'deg)', offset: 0.6 },
+      { transform: 'translate(0px, 0px) rotateX(' + sx + 'deg) rotateY(' + sy + 'deg) rotateZ(' + sz + 'deg)' }
+    ];
+    const anim = die.tumbleElement.animate(kf, {
+      duration: 1150 + r(350),
+      easing: 'cubic-bezier(.18,.7,.2,1)'
+    });
+    return anim.finished.catch(() => {}).then(() => result);
+  }
+  function totalCount() { return SIDES.reduce((n, s) => n + pool[s], 0); }
+  function renderPool() {
+    const box = $('#dicePool');
+    box.innerHTML = '';
+    SIDES.forEach((s) => {
+      if (!pool[s]) return;
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'dice-chip';
+      chip.dataset.die = String(s);
+      chip.title = 'Tirar um d' + s;
+      chip.innerHTML = '<b>' + pool[s] + 'd' + s + '</b><span>×</span>';
+      box.appendChild(chip);
+    });
+    if (totalCount() > 0) {
+      const cl = document.createElement('button');
+      cl.type = 'button'; cl.className = 'dice-clear'; cl.id = 'diceClear'; cl.textContent = 'limpar';
+      box.appendChild(cl);
+    }
+    $$('#diceBtns button[data-die]').forEach((b) => {
+      b.classList.toggle('on', pool[parseInt(b.dataset.die, 10)] > 0);
+    });
+  }
+  function rebuild() {
+    initRoller();
+    if (!roller) { renderPool(); return; }
+    roller.clear();
+    logical = [];
+    SIDES.forEach((s) => {
+      const n = pool[s];
+      if (!n) return;
+      if (s === 100) {
+        for (let i = 0; i < n; i++) {
+          const dice = roller.addDie('d10', 2);
+          logical.push({ sides: 100, dice: dice });
+        }
+      } else {
+        roller.addDie('d' + s, n).forEach((d) => logical.push({ sides: s, dice: [d] }));
+      }
+    });
+    renderPool();
+  }
+
+  renderPool();
+
+  $('#diceBtns').addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('button[data-die]');
+    if (!b || rolling) return;
+    const s = parseInt(b.dataset.die, 10);
+    if (totalCount() >= 20) { toast('Máximo de 20 dados.', 'warn'); return; }
+    pool[s] = (pool[s] || 0) + 1;
+    rebuild();
+  });
+  $('#dicePool').addEventListener('click', (e) => {
+    if (rolling) return;
+    if (e.target.closest && e.target.closest('#diceClear')) {
+      SIDES.forEach((s) => { pool[s] = 0; });
+      rebuild();
+      $('#diceResult').textContent = '—';
+      $('#diceDetail').textContent = '';
+      return;
+    }
+    const chip = e.target.closest && e.target.closest('.dice-chip');
+    if (!chip) return;
+    const s = parseInt(chip.dataset.die, 10);
+    if (pool[s] > 0) pool[s]--;
+    rebuild();
+  });
+
+  $('#diceRoll').addEventListener('click', async () => {
+    if (rolling) return;
+    if (totalCount() === 0) { toast('Escolha pelo menos um dado.'); return; }
+    initRoller();
+    if (!roller || !logical.length) return;
+    rolling = true;
+    const btn = $('#diceRoll'); btn.disabled = true;
+    $('#diceResult').textContent = '…';
+    $('#diceDetail').textContent = '';
+    let results;
+    if (window.DiceRoller && window.DiceRoller.DiceRoller) {
+      results = await Promise.all(logical.map(async (entry) => {
+        const dieSides = entry.sides === 100 ? 10 : entry.sides;
+        const vals = await Promise.all(entry.dice.map((d) => spinDie(d, dieSides)));
+        if (entry.sides === 100) {
+          let v = ((vals[0] % 10) * 10) + (vals[1] % 10);
+          if (v === 0) v = 100;
+          return { sides: 100, value: v };
+        }
+        return { sides: entry.sides, value: vals[0] };
+      }));
+    } else {
+      results = logical.map((entry) => {
+        if (entry.sides === 100) {
+          let v = (rollDie(10) % 10) * 10 + (rollDie(10) % 10);
+          if (v === 0) v = 100;
+          return { sides: 100, value: v };
+        }
+        return { sides: entry.sides, value: rollDie(entry.sides) };
+      });
+    }
+    const mod = parseInt($('#diceMod').value, 10) || 0;
+    const sum = results.reduce((n, r) => n + r.value, 0);
+    const total = sum + mod;
+    const groups = {};
+    results.forEach((r) => { (groups[r.sides] = groups[r.sides] || []).push(r.value); });
+    const parts = SIDES.filter((s) => groups[s]).map((s) => {
+      const vals = groups[s];
+      return vals.length + 'd' + s + ' [' + vals.join(', ') + ']';
+    });
+    const modTxt = mod > 0 ? ' + ' + mod : mod < 0 ? ' − ' + Math.abs(mod) : '';
+    const expr = parts.join(' + ') + modTxt;
+    $('#diceResult').textContent = String(total);
+    $('#diceDetail').textContent = expr + ' = ' + total;
+    const hist = $('#diceHist');
+    const item = document.createElement('div');
+    item.className = 'dice-hist-item';
+    item.textContent = expr + ' = ' + total;
+    hist.insertBefore(item, hist.firstChild);
+    while (hist.children.length > 10) hist.removeChild(hist.lastChild);
+    rolling = false; btn.disabled = false;
+  });
+}
+
+/* ---------------- Coletar / aplicar estado completo ---------------- */
+function collectState() {
+  return {
+    type: APP_TYPE,
+    version: APP_VERSION,
+    savedAt: new Date().toISOString(),
+    skillsOrder: 'grade 5x5 — linhas de +5 (topo) a +1 (base); colunas da esquerda para a direita; 10 blocos obrigatorios no nivel 1 (+4x1, +3x2, +2x3, +1x4); do nivel 2 em diante o nivel da vagas livres (10 + 1 por nivel) para usar em qualquer bloco com apoio',
+    character: {
+      name: $('#fName').value,
+      level: parseInt($('#fLevel').value, 10) || 1,
+      description: $('#fDesc').value,
+      photo: { visible: photo.visible, data: photo.data },
+      fatePoints: { current: pd.cur, total: pd.total },
+      hp: {
+        current: parseInt($('#hpCur').value, 10) || 0,
+        total: parseInt($('#hpTot').value, 10) || 0
+      },
+      aspects: $$('.aspect').map((a, i) => ({
+        label: $('.aspect-label', a).value,
+        text: $('.aspect-text', a).value,
+        help: aspectHelp[i] || ''
+      })),
+      skills: SKILL_LEVELS.map(({ lv }) =>
+        $$('.skill-row[data-level="' + lv + '"] .skill-box').map((i) => i.value)),
+      extras: $('#fExtras').value,
+      stunts: $('#fStunts').value,
+      notes: $('#fNotes').value,
+      consequences: $$('.conseq').map((row) => {
+        const cb = $('.c-apply input', row);
+        return {
+          mult: clampMult($('.mult input', row).value),
+          text: $('textarea', row).value,
+          applied: !!(cb && cb.checked)
+        };
+      }),
+      inventory: {
+        containers: invContainers.map((c) => ({
+          id: c.id, name: c.name, cols: c.cols, rows: c.rows,
+          items: c.items.map((it) => ({
+            id: it.id, name: it.name, x: it.x, y: it.y, w: it.w, h: it.h, note: it.note
+          }))
+        }))
+      }
+    }
+  };
+}
+
+function applyState(ch) {
+  ch = ch && typeof ch === 'object' ? ch : {};
+
+  $('#fName').value = ch.name || '';
+  $('#fLevel').value = ch.level || 1;
+  $('#fDesc').value = ch.description || '';
+
+  const ph = ch.photo || {};
+  photo.data = (typeof ph.data === 'string' && ph.data) ? ph.data : null;
+  photo.visible = ph.visible !== false;
+
+  const fp = ch.fatePoints || {};
+  pd.total = PD_MAX;
+  pd.cur = parseInt(fp.current, 10);
+  if (isNaN(pd.cur)) pd.cur = 3;
+  pd.cur = Math.max(0, Math.min(PD_MAX, pd.cur));
+
+  const hp = ch.hp || {};
+  $('#hpTot').value = parseInt(hp.total, 10) || 10;
+  $('#hpCur').value = parseInt(hp.current, 10) || 10;
+  clampHP();
+
+  const aspects = $$('.aspect');
+  const aspectData = DEFAULT_ASPECT_LABELS.map((def, i) => {
+    const src = (ch.aspects && ch.aspects[i]) || {};
+    return { label: src.label || def, text: src.text || '', help: (typeof src.help === 'string') ? src.help : '' };
+  });
+  const mig = splitAspectNotes(ch.notes || '', aspectData);
+  aspectData.forEach((src, i) => {
+    const a = aspects[i]; if (!a) return;
+    $('.aspect-label', a).value = src.label;
+    $('.aspect-text', a).value = src.text;
+    aspectHelp[i] = src.help || mig.helps[i] || '';
+  });
+
+  const sk = Array.isArray(ch.skills) ? ch.skills : [];
+  SKILL_LEVELS.forEach(({ lv }, idx) => {
+    const vals = sk[idx] || [];
+    $$('.skill-row[data-level="' + lv + '"] .skill-box').forEach((inp, i) => {
+      inp.value = vals[i] || '';
+    });
+  });
+
+  $('#fExtras').value = ch.extras || '';
+  $('#fStunts').value = ch.stunts || '';
+  $('#fNotes').value = mig.notes;
+
+  /* Consequências: aceita {mult,text,applied}, formato antigo (string) e lista vazia */
+  const cs = Array.isArray(ch.consequences)
+    ? ch.consequences.map((c) =>
+        typeof c === 'string'
+          ? { mult: 1, text: c, applied: false }
+          : { mult: clampMult(c && c.mult), text: (c && c.text) || '', applied: !!(c && c.applied) })
+    : null;
+  renderConsequences(cs);
+
+  /* Perícias sem apoio (JSON editado à mão) são removidas */
+  const pruned = pruneSkills();
+
+  /* Inventário: aceita ausente (fichas antigas), lista antiga (vira um bolso 8×6) ou { containers: [...] } */
+  invContainers = invSanitize(ch.inventory);
+  invActive = invContainers.length ? invContainers[0].id : null;
+  invSel = null;
+  invBoxEdit = null;
+
+  renderInventory(); renderPhoto(); renderPD(); growAll(); computeLocks(); refreshEditable(); scheduleSave();
+  return pruned;
+}
+
+/* ---------------- Foto (upload e remover) ---------------- */
+function renderPhoto() {
+  const hasImg = photo.visible && !!photo.data;
+  $('#photoImg').hidden = !hasImg;
+  if (photo.data) $('#photoImg').src = photo.data;
+  $('#photoPh').hidden = !(photo.visible && !photo.data);
+  $('#photoCol').hidden = !photo.visible;
+  $('#headGrid').classList.toggle('no-photo', !photo.visible);
+  $('#btnAddPhoto').hidden = photo.visible;
+  $('#btnRemovePhoto').hidden = !photo.visible;
+}
+
+/* ---------------- Salvamento automático (nuvem) ---------------- */
+function scheduleSave() {
+  if (!session || loadingSheet) return;
+  session.dirty = true;
+  session.editSeq = (session.editSeq || 0) + 1;
+  setSyncStatus('editando…');
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(persistNow, 900);
+}
+
+/* ---------------- Exportações / Importações (JSON) ---------------- */
+function backupJSON() {
+  persistNow();
+  const name = backupName();
+  download(name, new Blob([JSON.stringify(collectState(), null, 2)], { type: 'application/json' }));
+  toast('Backup baixado: ' + name);
+}
+/* Importar ficha: só o mestre, e vira um NPC novo (PJ quem cria é pelo painel). */
+async function importCharacter(ch) {
+  if (!(session && session.master) && !MP.master) { toast('Só o mestre importa fichas.', 'warn'); return; }
+  if (!ch || typeof ch !== 'object') return;
+  const name = String(ch.name || 'NPC').trim() || 'NPC';
+  const id = 'npc-' + slugify(name) + '-' + randToken(4);
+  try {
+    await dbPut('/meta/npcs/' + id, { id: id, name: name });
+    MP.npcs[id] = { id: id, name: name };
+    loadingSheet = true;
+    applyState(ch);
+    loadingSheet = false;
+    await openSession({ id: id, kind: 'npc', role: 'master', master: true, name: name, playerAes: null, lastKey: null }, snapshot());
+    persistNow();
+    toast('NPC importado: ' + name);
+  } catch (e) {
+    loadingSheet = false;
+    console.error(e);
+    toast('Não consegui importar: ' + e.message, 'warn');
+  }
+}
+function importJSONFile(file) {
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      const data = JSON.parse(rd.result);
+      const ch = data && typeof data === 'object' ? (data.character || data) : null;
+      if (!ch || typeof ch !== 'object' || Array.isArray(ch)) throw new Error('formato');
+      importCharacter(ch);
+    } catch (e) { toast('Arquivo JSON inválido ou incompatível.', 'warn'); }
+  };
+  rd.readAsText(file);
+}
+
+/* ---------------- Sessão completa (todas as abas num arquivo) ----------------
+   Mantida no arquivo, sem botão na barra: "Salvar sessão" baixaria todas as abas
+   e "Abrir sessão" devolveria todas de uma vez, se a barra voltar a ter o botão. */
+const SESSION_TYPE = 'fate-sheets-session';
+function sessionFileName() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return 'Sessao Fichas ' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) +
+         ' ' + p(d.getHours()) + 'h' + p(d.getMinutes()) + '.json';
+}
+function exportSession() {
+  persistNow();
+  const data = {
+    type: SESSION_TYPE,
+    version: 1,
+    savedAt: new Date().toISOString(),
+    tabs: tabs.map((t) => ({ name: t.name, character: t.state || {} }))
+  };
+  const name = sessionFileName();
+  download(name, new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  toast('Sessão salva: ' + tabs.length + ' ficha(s) em ' + name);
+}
+function importSessionFile(file) {
+  const rd = new FileReader();
+  rd.onload = () => {
+    let data = null;
+    try { data = JSON.parse(rd.result); } catch (e) { data = null; }
+    const list = data && Array.isArray(data.tabs) ? data.tabs : null;
+    if (!list) { /* não é sessão: tenta como ficha única */
+      const ch = data && typeof data === 'object' ? (data.character || data) : null;
+      if (!ch || Array.isArray(ch)) { toast('Arquivo de sessão inválido.', 'warn'); return; }
+      importCharacter(ch);
+      return;
+    }
+    persistNow();
+    let n = 0, usedBlank = false;
+    list.forEach((item) => {
+      const ch = item && (item.character || item.state || item);
+      if (!ch || typeof ch !== 'object' || Array.isArray(ch)) return;
+      const cur = currentTab();
+      if (!usedBlank && cur && isEmptyState(cur.state)) {
+        applyState(ch);
+        cur.state = snapshot();
+        cur.name = tabName(cur.state);
+        usedBlank = true;
+      } else {
+        openTab(ch);
+      }
+      n++;
+    });
+    renderTabs(); persistNow();
+    toast('Sessão restaurada: ' + n + ' ficha(s).');
+  };
+  rd.readAsText(file);
+}
+
+/* ---------------- Ligação de eventos ---------------- */
+function wire() {
+  /* Botão único de modo */
+  $('#modeToggle').addEventListener('click', () => {
+    const next = mode === 'edit' ? 'view' : 'edit';
+    setMode(next);
+    toast(next === 'edit' ? 'Modo edição' : 'Modo visualização');
+  });
+
+  /* Painel de arquivos */
+  $('#btnBackup').addEventListener('click', backupJSON);
+  $('#btnSwitch').addEventListener('click', switchButton);
+  /* Vários arquivos de uma vez: cada um abre em sua própria aba */
+  $('#fileJson').addEventListener('change', (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+    files.forEach((f) => importJSONFile(f));
+  });
+  /* Sessão completa (função mantida no arquivo, sem botão na barra) */
+  $('#fileSession').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) importSessionFile(f);
+  });
+
+  /* O nome do personagem vira o nome da aba, ao vivo */
+  $('#fName').addEventListener('input', () => {
+    const t = currentTab(); if (!t) return;
+    t.name = tabName({ name: $('#fName').value });
+    setTabLabel(t);
+    scheduleSave();
+  });
+
+  /* Foto */
+  $('#photoFrame').addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('#btnRemovePhoto')) return; // segurança extra
+    if (mode !== 'edit') { toast('Volte ao modo Edição para alterar a foto.'); return; }
+    $('#filePhoto').click();
+  });
+  $('#photoFrame').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#photoFrame').click(); }
+  });
+  $('#filePhoto').addEventListener('change', (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    e.target.value = '';
+    if (!/^image\//.test(f.type)) { toast('Escolha um arquivo de imagem.'); return; }
+    /* Reduz a foto antes de guardar: foto de celular inteira estoura a cota
+       de 5 MB do navegador e derrubava o autosave de todas as abas. */
+    shrinkImage(f, 640, (dataUrl) => {
+      if (!dataUrl) { toast('Não consegui ler esta imagem.', 'warn'); return; }
+      photo.data = dataUrl;
+      photo.visible = true;
+      renderPhoto(); scheduleSave();
+      toast('Foto atualizada.');
+    });
+  });
+  $('#btnRemovePhoto').addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!window.confirm('Remover a foto do personagem? Dá para adicionar de novo depois.')) return;
+    photo.data = null; photo.visible = false;
+    renderPhoto(); scheduleSave();
+    toast('Foto removida — o layout se reorganizou.');
+  });
+  $('#btnAddPhoto').addEventListener('click', () => {
+    photo.visible = true; renderPhoto(); scheduleSave();
+    if (!photo.data) $('#photoFrame').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  /* Pontos de Destino */
+  $('#pdMinus').addEventListener('click', () => {
+    if (pd.cur > 0) { pd.cur--; renderPD(); scheduleSave(); }
+  });
+  $('#pdPlus').addEventListener('click', () => {
+    if (pd.cur < pd.total) { pd.cur++; renderPD(); scheduleSave(); }
+  });
+
+  /* HP */
+  $('#btnDmg').addEventListener('click', applyDamage);
+  $('#btnHeal').addEventListener('click', applyHeal);
+  $('#dmgIn').addEventListener('input', updateDmgPreview);
+  $('#dmgIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') applyDamage(); });
+  $('#healIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') applyHeal(); });
+  $('#hpCur').addEventListener('change', clampHP);
+  $('#hpTot').addEventListener('change', () => { clampHP(); scheduleSave(); });
+
+  /* Nível: além de limitar 1–20, libera blocos na grade de perícias */
+  $('#fLevel').addEventListener('change', () => {
+    const oldV = parseInt($('#fLevel').value, 10) || 1;
+    let v = parseInt($('#fLevel').value, 10) || 1;
+    v = Math.max(1, Math.min(20, v));
+    $('#fLevel').value = v;
+    computeLocks(); scheduleSave();
+    const d = skillCapacity(v) - skillCapacity(oldV);
+    if (d > 0) toast('Nível ' + v + ': +' + d + ' vaga(s) livre(s) — ' + skillCapacity(v) + ' perícias no total. Use em qualquer bloco com apoio.');
+    else if (d < 0) toast('Nível ' + v + ': blocos além do limite voltam a ficar bloqueados (perícias escritas permanecem).');
+  });
+
+  /* Consequências: adicionar, excluir e normalizar multiplicadores */
+  $('#btnAddConseq').addEventListener('click', () => {
+    const box = $('#conseqList');
+    const row = conseqRow(box.children.length + 1, { mult: 1, text: '' });
+    box.appendChild(row);
+    renumberConseqs();
+    autoGrow($('textarea', row));
+    scheduleSave();
+    $('textarea', row).focus();
+    toast('Linha ' + box.children.length + ' adicionada.');
+  });
+  $('#conseqList').addEventListener('click', (e) => {
+    const btn = e.target.closest && e.target.closest('.conseq-del');
+    if (!btn) return;
+    if (!window.confirm('Excluir esta consequência?')) return;
+    btn.closest('.conseq').remove();
+    renumberConseqs();
+    scheduleSave();
+    toast('Consequência removida.');
+  });
+  $('#conseqList').addEventListener('change', (e) => {
+    if (e.target.matches && e.target.matches('.c-apply input')) {
+      /* Caixinha "dano": muda o visual da linha e refaz a conta do preview */
+      e.target.closest('.conseq').classList.toggle('on', e.target.checked);
+      updateDmgPreview();
+      scheduleSave();
+      return;
+    }
+    if (e.target.matches && e.target.matches('.mult input')) {
+      e.target.value = clampMult(e.target.value).toFixed(1);
+      updateDmgPreview();
+      scheduleSave();
+    }
+  });
+  /* Digitar numa consequência atualiza o preview do dano */
+  $('#conseqList').addEventListener('input', () => { updateDmgPreview(); });
+
+  /* Auto-grow + autosave globais */
+  document.addEventListener('input', (e) => {
+    if (e.target.tagName === 'TEXTAREA') autoGrow(e.target);
+    if (e.target.closest && e.target.closest('#sheet')) scheduleSave();
+  });
+  let rz = null;
+  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(growAll, 180); });
+}
+
+/* =====================================================================
+   NUVEM — Firebase Realtime Database (plano grátis, sem cartão)
+   - Cada ficha é uma linha do tempo append-only de revisões criptografadas.
+   - PJ: criptografada com a senha do jogador (PBKDF2 + AES-GCM). O mestre
+     guarda a senha de cada PJ cifrada com a chave-mestre, para abrir e editar
+     qualquer ficha sem digitar senha.
+   - NPC: criptografado só com a chave-mestre; jogador não consegue abrir.
+   - A chave-mestre vive no endereço do mestre (#m=...) e fica só no aparelho
+     dele (localStorage). O site publicado não contém a chave.
+   ===================================================================== */
+const DB_URL = 'https://multipunk-fichas-default-rtdb.firebaseio.com';
+const PBKDF2_ITER = 120000;
+const MP = { master: false, masterKey: null, masterAes: null, metaPlayers: {}, npcs: {}, publicPlayers: {}, masterMeta: null };
+let session = null, loadingSheet = false, savingNow = false, pollTimer = null, lastSavedAt = null;
+
+const te = new TextEncoder(), td = new TextDecoder();
+function b64u(buf) {
+  let s = '';
+  const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function unb64u(s) {
+  s = String(s).replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  const bin = atob(s);
+  const b = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+  return b;
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function randBytes(n) { const b = new Uint8Array(n); crypto.getRandomValues(b); return b; }
+function randToken(n) { return b64u(randBytes(n)); }
+function slugify(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'npc';
+}
+async function aesImportRaw(bytes) {
+  return crypto.subtle.importKey('raw', bytes, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+async function derivePlayerKey(password, saltB64) {
+  const base = await crypto.subtle.importKey('raw', te.encode(String(password)), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: unb64u(saltB64), iterations: PBKDF2_ITER, hash: 'SHA-256' },
+    base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function encStr(str, key) {
+  const iv = randBytes(12);
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, te.encode(String(str)));
+  return b64u(iv) + '.' + b64u(ct);
+}
+async function decStr(str, key) {
+  try {
+    const parts = String(str).split('.');
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64u(parts[0]) }, key, unb64u(parts[1]));
+    return td.decode(pt);
+  } catch (e) { return null; }
+}
+async function encJson(obj, key) { return encStr(JSON.stringify(obj), key); }
+async function decJson(str, key) {
+  const s = await decStr(str, key);
+  if (s == null) return null;
+  try { return JSON.parse(s); } catch (e) { return null; }
+}
+
+async function dbGet(path) {
+  const r = await fetch(DB_URL + path + '.json', { cache: 'no-store' });
+  if (!r.ok) throw new Error('GET ' + path + ' ' + r.status);
+  return r.json();
+}
+async function dbPut(path, val) {
+  const r = await fetch(DB_URL + path + '.json', {
+    method: 'PUT', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify(val)
+  });
+  if (!r.ok) throw new Error((await r.text()) || ('PUT ' + r.status));
+}
+async function dbDelete(path) {
+  const r = await fetch(DB_URL + path + '.json', { method: 'DELETE' });
+  if (!r.ok) throw new Error((await r.text()) || ('DELETE ' + r.status));
+}
+async function listRevs(id) {
+  const r = await fetch(DB_URL + '/revs/' + encodeURIComponent(id) + '.json?shallow=true', { cache: 'no-store' });
+  if (!r.ok) throw new Error('list ' + r.status);
+  const txt = await r.text();
+  if (!txt || txt === 'null') return [];
+  let j = null;
+  try { j = JSON.parse(txt); } catch (e) { return []; }
+  return j ? Object.keys(j).sort().reverse() : [];
+}
+async function findLatestDecrypt(id, key, field) {
+  const keys = await listRevs(id);
+  if (!keys.length) throw new Error('ficha ainda não tem conteúdo salvo');
+  for (const k of keys.slice(0, 8)) {
+    const rev = await dbGet('/revs/' + encodeURIComponent(id) + '/' + encodeURIComponent(k));
+    if (!rev || typeof rev[field] !== 'string') continue;
+    const sheet = await decJson(rev[field], key);
+    if (sheet && sheet.character) return { sheet: sheet, key: k, rev: rev };
+  }
+  throw new Error('não consegui abrir a ficha (senha errada ou trocada pelo mestre)');
+}
+async function purgeExpiredNpcs() {
+  const now = Date.now();
+  let n = 0;
+  for (const [id, info] of Object.entries(MP.npcs || {})) {
+    if (!info || !info.deletedAt || (now - info.deletedAt) <= NPC_TRASH_MS) continue;
+    try { await dbDelete('/meta/npcs/' + encodeURIComponent(id)); delete MP.npcs[id]; n++; }
+    catch (e) { console.warn(e); }
+  }
+  return n;
+}
+async function trashNpc(id) {
+  const n = MP.npcs[id];
+  if (!n || n.deletedAt) return;
+  const upd = { id: id, name: n.name || id, deletedAt: Date.now() };
+  await dbPut('/meta/npcs/' + encodeURIComponent(id), upd);
+  MP.npcs[id] = upd;
+  const open = tabs.filter((t) => t.session && t.session.id === id && t.session.kind === 'npc');
+  if (open.length) {
+    open.forEach((t) => { const i = tabs.findIndex((x) => x.id === t.id); if (i >= 0) tabs.splice(i, 1); });
+    renderTabs(); saveMeta();
+  }
+  toast('NPC movido para a lixeira.');
+}
+async function restoreNpc(id) {
+  const n = MP.npcs[id];
+  if (!n) return;
+  const upd = { id: id, name: n.name || id };
+  await dbPut('/meta/npcs/' + encodeURIComponent(id), upd);
+  MP.npcs[id] = upd;
+  toast('NPC restaurado.');
+}
+async function deleteNpcForever(id) {
+  const n = MP.npcs[id];
+  if (!n) return;
+  await dbDelete('/meta/npcs/' + encodeURIComponent(id));
+  delete MP.npcs[id];
+  toast('NPC excluído.');
+}
+
+async function refreshMeta() {
+  const [mp, mn, pub, mm] = await Promise.all([
+    dbGet('/meta/players'), dbGet('/meta/npcs'), dbGet('/public/players'), dbGet('/meta/master')
+  ]);
+  MP.metaPlayers = mp || {};
+  MP.npcs = mn || {};
+  MP.publicPlayers = pub || {};
+  MP.masterMeta = mm || null;
+}
+async function hydratePhoto(sheet) {
+  const ch = sheet && sheet.character;
+  const ph = ch && ch.photo;
+  if (!ph || !ph.data || typeof ph.data !== 'object' || !ph.data.blob) return null;
+  const ref = ph.data;
+  const blobStr = await dbGet('/blobs/' + encodeURIComponent(ref.blob));
+  const k = await aesImportRaw(unb64u(ref.key));
+  const parts = String(blobStr).split('.');
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64u(parts[0]) }, k, unb64u(parts[1]));
+  ph.data = td.decode(pt);
+  return { ref: ref, url: ph.data };
+}
+
+function hhmm(d) {
+  const p = (v) => String(v).padStart(2, '0');
+  return p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function setSyncStatus(txt) { const el = $('#syncStatus'); if (el) el.textContent = txt || ''; }
+
+/* ---------- Salvar na nuvem ---------- */
+function cloudSave(sheet, s, seq) {
+  if (!s) return;
+  if (s.saving) { s.pendingSave = true; s.pendingSheet = sheet; s.pendingSeq = seq; return; }
+  s.saving = true;
+  s.pendingSave = false;
+  if (session === s) setSyncStatus('salvando…');
+  doCloudSave(s, sheet, seq).then(() => {
+    s.saving = false;
+    if (s.pendingSave) {
+      const sh = s.pendingSheet, sq = s.pendingSeq;
+      s.pendingSave = false; s.pendingSheet = null;
+      cloudSave(sh, s, sq);
+    }
+  }).catch((err) => {
+    s.saving = false;
+    console.error(err);
+    s.dirty = true;
+    if (session === s) {
+      setSyncStatus('erro ao salvar');
+      toast('Não consegui salvar (' + err.message + '). Tentando de novo…', 'warn');
+    }
+    s.pendingSave = true; s.pendingSheet = sheet; s.pendingSeq = seq;
+    setTimeout(() => {
+      if (s.pendingSave && !s.saving) {
+        const sh = s.pendingSheet, sq = s.pendingSeq;
+        s.pendingSave = false; s.pendingSheet = null;
+        cloudSave(sh, s, sq);
+      }
+    }, 4000);
+  });
+}
+async function doCloudSave(s, sheet, seq) {
+  const ch = sheet.character || (sheet.character = {});
+  const ph = ch.photo || (ch.photo = {});
+  if (typeof ph.data === 'string' && ph.data) {
+    let ref = (s.photoUrl === ph.data && s.photoRef) ? s.photoRef : null;
+    if (!ref) {
+      const rawKey = randBytes(32);
+      const ik = await aesImportRaw(rawKey);
+      const iv = randBytes(12);
+      const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, ik, te.encode(ph.data));
+      const hb = new Uint8Array(await crypto.subtle.digest('SHA-256', ct));
+      let hash = '';
+      for (let i = 0; i < 12; i++) hash += hb[i].toString(16).padStart(2, '0');
+      await dbPut('/blobs/' + hash, b64u(iv) + '.' + b64u(ct));
+      ref = { blob: hash, key: b64u(rawKey) };
+      s.photoRef = ref; s.photoUrl = ph.data;
+    }
+    ph.data = ref;
+  } else if (ph.data == null) {
+    s.photoRef = null; s.photoUrl = null;
+  }
+  const at = Date.now();
+  const revKey = String(at).padStart(13, '0') + '-' + b64u(randBytes(3));
+  const rev = { v: 1, at: at, by: s.master ? 'master' : 'player' };
+  if (s.kind === 'pj') rev.enc = await encJson(sheet, s.playerAes);
+  else rev.menc = await encJson(sheet, MP.masterAes);
+  await dbPut('/revs/' + encodeURIComponent(s.id) + '/' + revKey, rev);
+  s.lastKey = revKey;
+  s.dirty = (s.editSeq || 0) !== seq;
+  if (session === s) {
+    lastSavedAt = at;
+    setSyncStatus('salvo ' + hhmm(new Date(at)));
+  }
+}
+
+/* ---------- Abrir ficha / sessão ---------- */
+function emptyCharacter() { return {}; }
+async function prepareSheet(sess, sheetOrChar) {
+  let sheet = sheetOrChar;
+  if (sheet && !sheet.character) sheet = { type: APP_TYPE, character: sheet };
+  session = sess;
+  sess.photoRef = null; sess.photoUrl = null;
+  sess.saving = false; sess.dirty = false; sess.pendingSave = false;
+  sess.editSeq = 0;
+  loadingSheet = true;
+  try {
+    if (sheet && sheet.character) {
+      const ph = await hydratePhoto(sheet);
+      if (ph) { sess.photoRef = ph.ref; sess.photoUrl = ph.url; }
+      applyState(sheet.character);
+    } else {
+      applyState(emptyCharacter());
+    }
+  } finally { loadingSheet = false; }
+  return sheet;
+}
+async function openSession(sess, sheetOrChar) {
+  if (sess && sess.master) {
+    const existing = tabs.find((t) => t.session && t.session.id === sess.id && t.session.kind === sess.kind);
+    if (existing) {
+      if (existing.id === activeTabId && session) { closeModals(); return; }
+      if (session) {
+        const cur = currentTab();
+        if (cur) cur.pane = sheetPane;
+        persistNow();
+      }
+      closeModals();
+      activeTabId = existing.id;
+      activateTab(existing);
+      saveMeta();
+      return;
+    }
+    if (session) {
+      const cur = currentTab();
+      if (cur) cur.pane = sheetPane;
+      persistNow();
+    }
+    const sheet = await prepareSheet(sess, sheetOrChar);
+    const t = { id: newId(), name: sess.name, state: snapshot(), session: sess, pane: 'ficha' };
+    tabs.push(t);
+    activeTabId = t.id;
+    t.name = tabName(t.state) || sess.name;
+    activateTab(t);
+    saveMeta();
+    return;
+  }
+  /* jogador: uma aba só */
+  tabs.length = 0;
+  const sheet = await prepareSheet(sess, sheetOrChar);
+  const t = { id: newId(), name: sess.name, state: snapshot(), session: sess, pane: 'ficha' };
+  tabs.push(t);
+  activeTabId = t.id;
+  t.name = tabName(t.state) || sess.name;
+  activateTab(t);
+  saveMeta();
+}
+
+/* ---------- Sincronização ao vivo (consulta a cada 6 s) ---------- */
+function startPolling() {
+  clearInterval(pollTimer);
+  pollTimer = setInterval(pollRemote, 6000);
+}
+async function pollRemote() {
+  if (!session || document.visibilityState === 'hidden') return;
+  if (session.saving || session.dirty || saveTimer) return;
+  const s = session;
+  try {
+    const keys = await listRevs(s.id);
+    if (!keys.length) return;
+    const newest = keys[0];
+    if (session !== s || newest === s.lastKey || (s.lastKey && newest < s.lastKey)) return;
+    const rev = await dbGet('/revs/' + encodeURIComponent(s.id) + '/' + encodeURIComponent(newest));
+    if (!rev) return;
+    const field = s.kind === 'pj' ? 'enc' : 'menc';
+    const key = s.kind === 'pj' ? s.playerAes : MP.masterAes;
+    const sheet = await decJson(rev[field], key);
+    if (!sheet || !sheet.character) return;
+    if (session !== s || s.dirty || saveTimer || s.saving) return;
+    loadingSheet = true;
+    try {
+      const ph = await hydratePhoto(sheet);
+      if (ph) { s.photoRef = ph.ref; s.photoUrl = ph.url; }
+      applyState(sheet.character);
+    } finally { loadingSheet = false; }
+    s.lastKey = newest; s.dirty = false; s.editSeq = 0;
+    const t = currentTab();
+    if (t) { t.state = snapshot(); t.name = tabName(t.state); renderTabs(); }
+    lastSavedAt = parseSavedAt(newest);
+    setSyncStatus(lastSavedAt ? ('salvo ' + hhmm(new Date(lastSavedAt))) : 'novo');
+    renderPD(); growAll(); computeLocks();
+    toast('Ficha atualizada por ' + (rev.by === 'master' ? 'outro editor (mestre)' : 'outro editor') + '.');
+  } catch (e) { /* rede oscilou: tenta no próximo ciclo */ }
+}
+
+/* ---------- Portão: lista de Players / mestre / config ---------- */
+function showGate() {
+  clearInterval(pollTimer);
+  document.body.classList.add('gated');
+  $('#gate').hidden = false;
+  $('#gateHead').className = 'gate-head';
+  $('#gateHead').innerHTML = '';
+  $('#gateBody').innerHTML = '';
+}
+function showServerOffline() {
+  showGate();
+  $('#gateHead').innerHTML = '<h1>Sem conexão</h1>';
+  const p = document.createElement('p'); p.className = 'gate-sub';
+  p.textContent = 'Não consegui falar com o servidor. Verifique a internet e recarregue a página.';
+  $('#gateBody').appendChild(p);
+}
+function pjLastOpen() { try { return localStorage.getItem('mp.lastPj') || ''; } catch (e) { return ''; } }
+function pjSetLastOpen(id) { try { if (id) localStorage.setItem('mp.lastPj', id); else localStorage.removeItem('mp.lastPj'); } catch (e) {} }
+
+function showPlayerGate() {
+  MP.master = false;
+  document.body.classList.remove('is-master');
+  showGate();
+  $('#gateHead').innerHTML = '<h1>Players</h1><button type="button" class="gate-corner" id="gateMasterBtn">mestre</button>';
+  $('#gateMasterBtn').addEventListener('click', showMasterLogin);
+  const list = Object.entries(MP.publicPlayers || {})
+    .sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
+  const body = $('#gateBody');
+  if (!list.length) {
+    const p = document.createElement('p'); p.className = 'gate-sub'; p.textContent = 'Nenhum personagem cadastrado ainda.';
+    body.appendChild(p);
+    return;
+  }
+  const box = document.createElement('div'); box.className = 'gate-list';
+  const items = {};
+  const openItem = (id, focus) => {
+    Object.keys(items).forEach((k) => {
+      const it = items[k];
+      const on = k === id;
+      it.el.classList.toggle('open', on);
+      it.form.hidden = !on;
+      it.row.setAttribute('aria-expanded', on ? 'true' : 'false');
+      if (!on) { it.msg.textContent = ''; it.inp.value = ''; }
+    });
+    if (id) {
+      pjSetLastOpen(id);
+      if (focus) setTimeout(() => { try { items[id].inp.focus(); } catch (e) {} }, 30);
+    }
+  };
+  list.forEach(([id, p]) => {
+    const nm = p.name || id;
+    const el = document.createElement('div'); el.className = 'gate-pj'; el.dataset.id = id;
+    el.innerHTML =
+      '<button type="button" class="gate-pj-row" aria-expanded="false"><b>' + esc(nm) + '</b><span class="arrow" aria-hidden="true">›</span></button>' +
+      '<div class="gate-pj-form" hidden><form autocomplete="on" novalidate>' +
+      '<input type="text" name="username" value="' + esc(nm) + '" autocomplete="username" hidden>' +
+      '<input type="password" name="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Senha" aria-label="Senha de ' + esc(nm) + '">' +
+      '<button class="gate-btn primary" type="submit">Entrar</button>' +
+      '<p class="gate-msg" role="alert"></p>' +
+      '</form></div>';
+    const rowEl = el.querySelector('.gate-pj-row');
+    const formEl = el.querySelector('form');
+    const inp = el.querySelector('input[type="password"]');
+    const msg = el.querySelector('.gate-msg');
+    items[id] = { el: el, row: rowEl, form: el.querySelector('.gate-pj-form'), inp: inp, msg: msg };
+    rowEl.addEventListener('click', () => {
+      if (el.classList.contains('open')) { openItem(null); pjSetLastOpen(''); }
+      else openItem(id, true);
+    });
+    formEl.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const pass = inp.value;
+      if (!pass) { msg.textContent = 'Digite a senha.'; inp.focus(); return; }
+      const btn = formEl.querySelector('button[type="submit"]');
+      btn.disabled = true; msg.textContent = 'Abrindo…';
+      try {
+        const meta = MP.metaPlayers[id];
+        if (!meta) throw new Error('Personagem não encontrado.');
+        const key = await derivePlayerKey(pass, meta.salt);
+        const r = await findLatestDecrypt(id, key, 'enc');
+        await openSession({ id: id, kind: 'pj', role: 'player', master: false, name: meta.name || nm, playerAes: key, salt: meta.salt, password: pass, lastKey: r.key }, r.sheet);
+        startPolling();
+      } catch (e) {
+        const m = (e && e.message) ? e.message : '';
+        msg.textContent = (!m || /não consegui abrir|senha errada/i.test(m)) ? 'Senha incorreta.' : m;
+        btn.disabled = false;
+        try { inp.select(); } catch (_) {}
+      }
+    });
+    box.appendChild(el);
+  });
+  body.appendChild(box);
+  const last = pjLastOpen();
+  if (last && items[last]) {
+    items[last].el.classList.add('open');
+    items[last].row.setAttribute('aria-expanded', 'true');
+    items[last].form.hidden = false;
+  }
+}
+
+function showMasterLogin() {
+  showGate();
+  $('#gateHead').innerHTML = '<h1>Mestre</h1>';
+  const body = $('#gateBody');
+  const wrap = document.createElement('div'); wrap.className = 'gate-pass';
+  wrap.innerHTML =
+    '<form id="masterLoginForm" autocomplete="on" novalidate>' +
+    '<label class="lbl" for="gateMasterPass">Senha do mestre</label>' +
+    '<input id="gateMasterPass" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Senha">' +
+    '<label class="gate-keep"><input id="gateMasterKeep" type="checkbox" checked> manter conectado</label>' +
+    '<div class="gate-row"><button class="gate-btn primary" id="gateMasterEnter" type="submit">Entrar</button>' +
+    '<button class="gate-btn" id="gateMasterBack" type="button">Voltar</button></div>' +
+    '<p class="gate-msg" id="gateMasterMsg" role="alert"></p>' +
+    '</form>';
+  body.appendChild(wrap);
+  const inp = $('#gateMasterPass');
+  setTimeout(() => { try { inp.focus(); } catch (e) {} }, 50);
+  $('#gateMasterBack').addEventListener('click', showPlayerGate);
+  $('#masterLoginForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const p = inp.value;
+    const msg = $('#gateMasterMsg');
+    if (!p) { msg.textContent = 'Digite a senha.'; inp.focus(); return; }
+    const btn = $('#gateMasterEnter');
+    btn.disabled = true; msg.textContent = 'Abrindo…';
+    try {
+      const mk = await tryMasterLogin(p);
+      saveMasterSession(mk, $('#gateMasterKeep').checked);
+      showMasterGate();
+    } catch (e) {
+      msg.textContent = (e && e.message) ? e.message : 'Senha incorreta.';
+      btn.disabled = false;
+      try { inp.select(); } catch (_) {}
+    }
+  });
+}
+async function tryMasterLogin(password) {
+  try { await refreshMeta(); } catch (e) { /* usa o que já tem */ }
+  const mm = MP.masterMeta;
+  if (!mm || !mm.salt || !mm.key) throw new Error('Senha do mestre não configurada.');
+  const k = await derivePlayerKey(password, mm.salt);
+  const mk = await decStr(mm.key, k);
+  if (!mk) throw new Error('Senha incorreta.');
+  const aes = await aesImportRaw(unb64u(mk));
+  MP.masterKey = mk; MP.masterAes = aes; MP.master = true;
+  return mk;
+}
+function saveMasterSession(mk, keep) {
+  try { localStorage.removeItem('mp.master'); sessionStorage.removeItem('mp.master'); } catch (e) {}
+  try { (keep ? localStorage : sessionStorage).setItem('mp.master', mk); } catch (e) {}
+}
+function clearMasterSession() {
+  try { localStorage.removeItem('mp.master'); sessionStorage.removeItem('mp.master'); } catch (e) {}
+  MP.master = false; MP.masterKey = null; MP.masterAes = null;
+}
+function showMasterGate(kind) {
+  showGate();
+  kind = kind || 'pj';
+  $('#gateHead').innerHTML = '<h1>Mestre</h1><button type="button" class="gate-corner gate-gear" id="gateGear" title="Configurações" aria-label="Configurações">⚙</button>';
+  $('#gateGear').addEventListener('click', showConfigPanel);
+  const body = $('#gateBody');
+  const tabsEl = document.createElement('div'); tabsEl.className = 'gate-tabs'; tabsEl.setAttribute('role', 'tablist');
+  const tPj = document.createElement('button'); tPj.type = 'button'; tPj.className = 'gate-tab'; tPj.textContent = 'Players';
+  const tNpc = document.createElement('button'); tNpc.type = 'button'; tNpc.className = 'gate-tab'; tNpc.textContent = 'NPCs';
+  tabsEl.append(tPj, tNpc); body.appendChild(tabsEl);
+  const listBox = document.createElement('div'); listBox.className = 'gate-list'; body.appendChild(listBox);
+  const pjs = Object.entries(MP.metaPlayers || {}).sort((a, b) => {
+    const oa = (MP.publicPlayers[a[0]] || {}).order, ob = (MP.publicPlayers[b[0]] || {}).order;
+    return (oa === undefined ? 50 : oa) - (ob === undefined ? 50 : ob);
+  });
+  const npcs = Object.entries(MP.npcs || {}).filter(([id, n]) => n && !n.deletedAt)
+    .sort((a, b) => String(a[1].name || '').localeCompare(String(b[1].name || ''), 'pt-BR'));
+  const draw = (k) => {
+    tPj.classList.toggle('active', k === 'pj');
+    tNpc.classList.toggle('active', k === 'npc');
+    listBox.innerHTML = '';
+    const rows = k === 'pj' ? pjs : npcs;
+    if (!rows.length) {
+      const p = document.createElement('p'); p.className = 'gate-sub';
+      p.textContent = k === 'pj' ? 'Nenhum player ainda.' : 'Nenhum NPC ainda.';
+      listBox.appendChild(p); return;
+    }
+    rows.forEach(([id, m]) => {
+      if (k === 'npc') {
+        const wrap = document.createElement('div'); wrap.className = 'gate-npc';
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'gate-item';
+        b.innerHTML = '<b>' + esc(m.name || id) + '</b><span class="arrow" aria-hidden="true">›</span>';
+        b.addEventListener('click', () => openForMaster(id, 'npc'));
+        const del = document.createElement('button');
+        del.type = 'button'; del.className = 'gate-trash';
+        del.title = 'Mover para a lixeira'; del.setAttribute('aria-label', 'Excluir ' + (m.name || id));
+        del.innerHTML = ICON_TRASH;
+        del.addEventListener('click', async (ev) => {
+          ev.stopPropagation();
+          if (!window.confirm('Mover "' + (m.name || id) + '" para a lixeira? Some em 30 dias.')) return;
+          try { await trashNpc(id); showMasterGate('npc'); }
+          catch (e) { toast('Não consegui excluir: ' + e.message, 'warn'); }
+        });
+        wrap.append(b, del); listBox.appendChild(wrap);
+      } else {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'gate-item';
+        b.innerHTML = '<b>' + esc(m.name || id) + '</b><span class="arrow" aria-hidden="true">›</span>';
+        b.addEventListener('click', () => openForMaster(id, 'pj'));
+        listBox.appendChild(b);
+      }
+    });
+  };
+  tPj.addEventListener('click', () => draw('pj'));
+  tNpc.addEventListener('click', () => draw('npc'));
+  draw(kind);
+  purgeExpiredNpcs().then((n) => {
+    if (n && !$('#gate').hidden && $('#gateHead') && $('#gateHead').textContent.includes('Mestre')) showMasterGate(kind);
+  }).catch(() => {});
+}
+function showConfigPanel() {
+  showGate();
+  $('#gateHead').innerHTML = '<h1>Config</h1><button type="button" class="gate-corner gate-gear" id="gateGear" title="Voltar" aria-label="Voltar">⚙</button>';
+  $('#gateGear').addEventListener('click', showMasterGate);
+  const body = $('#gateBody');
+
+  const secM = document.createElement('div'); secM.className = 'gate-sec'; secM.textContent = 'Senha do mestre';
+  body.appendChild(secM);
+  const mRow = document.createElement('div'); mRow.className = 'gate-config-input';
+  mRow.innerHTML = '<input id="masterNewPass" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="nova senha do mestre" aria-label="Nova senha do mestre">' +
+    '<button class="gate-btn" id="masterChangeBtn" type="button">Trocar</button>';
+  body.appendChild(mRow);
+  const mMsg = document.createElement('p'); mMsg.className = 'gate-msg'; body.appendChild(mMsg);
+  mRow.querySelector('#masterChangeBtn').addEventListener('click', async () => {
+    const inp = mRow.querySelector('#masterNewPass');
+    const np = inp.value.trim();
+    if (np.length < 4) { mMsg.textContent = 'Senha curta demais (mínimo 4).'; return; }
+    const btn = mRow.querySelector('#masterChangeBtn'); btn.disabled = true;
+    try {
+      await changeMasterPassword(np);
+      inp.value = ''; mMsg.textContent = '';
+      toast('Senha do mestre trocada.');
+    } catch (e) { console.error(e); mMsg.textContent = 'Não consegui trocar: ' + e.message; }
+    btn.disabled = false;
+  });
+
+  const secP = document.createElement('div'); secP.className = 'gate-sec'; secP.textContent = 'Senhas dos players';
+  body.appendChild(secP);
+  Object.entries(MP.metaPlayers || {}).sort((a, b) => {
+    const oa = (MP.publicPlayers[a[0]] || {}).order, ob = (MP.publicPlayers[b[0]] || {}).order;
+    return (oa === undefined ? 50 : oa) - (ob === undefined ? 50 : ob);
+  }).forEach(([id, m]) => {
+    const row = document.createElement('div'); row.className = 'pw-row';
+    row.innerHTML = '<span class="pw-name" title="' + esc(m.name || id) + '">' + esc(m.name || id) + '</span>' +
+      '<input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Senha de ' + esc(m.name || id) + '">' +
+      '<button class="pw-act pw-ok" type="button" title="Confirmar" aria-label="Confirmar nova senha">' + ICON_CHECK + '</button>' +
+      '<button class="pw-act pw-cancel" type="button" title="Manter a senha atual" aria-label="Manter senha atual">' + ICON_X + '</button>';
+    body.appendChild(row);
+    const inp = row.querySelector('input'), ok = row.querySelector('.pw-ok'), cancel = row.querySelector('.pw-cancel');
+    const nm = m.name || id;
+    let current = '', edited = false;
+    inp.addEventListener('input', () => { edited = true; });
+    decStr(m.pass, MP.masterAes).then((p) => {
+      current = p || '';
+      if (!edited) inp.value = current;
+    }).catch(() => {});
+    ok.addEventListener('click', async () => {
+      const np = inp.value.trim();
+      if (np.length < 2) { toast('Senha curta demais.', 'warn'); return; }
+      if (np === current) { toast('A senha de ' + nm + ' não mudou.'); return; }
+      ok.disabled = true; cancel.disabled = true;
+      try {
+        await changePlayerPassword(id, np);
+        current = np; edited = false; inp.value = np;
+        toast('Senha de ' + nm + ' alterada.');
+      } catch (e) {
+        console.error(e);
+        toast('Não consegui trocar: ' + e.message, 'warn');
+      }
+      ok.disabled = false; cancel.disabled = false;
+    });
+    cancel.addEventListener('click', () => {
+      inp.value = current; edited = false;
+      toast('Senha de ' + nm + ' mantida.');
+    });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); ok.click(); }
+    });
+  });
+
+  const trashed = Object.entries(MP.npcs || {}).filter(([id, n]) => n && n.deletedAt)
+    .sort((a, b) => String(a[1].name || '').localeCompare(String(b[1].name || ''), 'pt-BR'));
+  if (trashed.length) {
+    const secT = document.createElement('div'); secT.className = 'gate-sec'; secT.textContent = 'Lixeira';
+    body.appendChild(secT);
+    trashed.forEach(([id, n]) => {
+      const left = Math.max(0, Math.ceil((n.deletedAt + NPC_TRASH_MS - Date.now()) / 86400000));
+      const rowT = document.createElement('div'); rowT.className = 'trash-row';
+      rowT.innerHTML = '<span class="pw-name">' + esc(n.name || id) + '</span>' +
+        '<small class="trash-days">' + left + (left === 1 ? ' dia' : ' dias') + '</small>' +
+        '<button class="gate-btn" type="button">Restaurar</button>' +
+        '<button class="gate-btn danger" type="button">Excluir</button>';
+      body.appendChild(rowT);
+      const btns = rowT.querySelectorAll('button');
+      btns[0].addEventListener('click', async () => {
+        try { await restoreNpc(id); showConfigPanel(); }
+        catch (e) { toast('Não consegui restaurar: ' + e.message, 'warn'); }
+      });
+      btns[1].addEventListener('click', async () => {
+        if (!window.confirm('Excluir "' + (n.name || id) + '" de vez?')) return;
+        try { await deleteNpcForever(id); showConfigPanel(); }
+        catch (e) { toast('Não consegui excluir: ' + e.message, 'warn'); }
+      });
+    });
+  }
+
+  const row = document.createElement('div'); row.className = 'gate-row';
+  const bNew = document.createElement('button'); bNew.className = 'gate-btn primary'; bNew.type = 'button'; bNew.textContent = '+ Novo NPC';
+  bNew.addEventListener('click', newNpc);
+  const bImp = document.createElement('button'); bImp.className = 'gate-btn'; bImp.type = 'button'; bImp.textContent = 'Importar NPC (JSON)';
+  bImp.addEventListener('click', () => $('#fileJson').click());
+  const bOut = document.createElement('button'); bOut.className = 'gate-btn danger'; bOut.type = 'button'; bOut.textContent = 'Sair do mestre';
+  bOut.addEventListener('click', () => { clearMasterSession(); refreshMeta().then(showPlayerGate).catch(showServerOffline); });
+  row.append(bNew, bImp, bOut);
+  body.appendChild(row);
+  const row2 = document.createElement('div'); row2.className = 'gate-row';
+  const back = document.createElement('button'); back.type = 'button'; back.className = 'gate-btn'; back.textContent = 'Voltar';
+  back.addEventListener('click', showMasterGate);
+  row2.appendChild(back); body.appendChild(row2);
+  purgeExpiredNpcs().then((n) => {
+    if (n && !$('#gate').hidden && $('#gateHead') && $('#gateHead').textContent.includes('Config')) showConfigPanel();
+  }).catch(() => {});
+}
+async function changeMasterPassword(newPass) {
+  const salt = b64u(randBytes(16));
+  const k = await derivePlayerKey(newPass, salt);
+  const upd = { salt: salt, key: await encStr(MP.masterKey, k) };
+  await dbPut('/meta/master', upd);
+  MP.masterMeta = upd;
+}
+async function openForMaster(id, kind) {
+  try {
+    if (kind === 'pj') {
+      const m = MP.metaPlayers[id];
+      if (!m) throw new Error('não encontrado');
+      const pass = await decStr(m.pass, MP.masterAes);
+      if (pass == null) throw new Error('chave-mestre não decifra esta ficha');
+      const key = await derivePlayerKey(pass, m.salt);
+      const r = await findLatestDecrypt(id, key, 'enc');
+      await openSession({ id: id, kind: 'pj', role: 'master', master: true, name: m.name || id, playerAes: key, salt: m.salt, password: pass, lastKey: r.key }, r.sheet);
+    } else {
+      const r = await findLatestDecrypt(id, MP.masterAes, 'menc');
+      const nm = (MP.npcs[id] && MP.npcs[id].name) || id;
+      await openSession({ id: id, kind: 'npc', role: 'master', master: true, name: nm, playerAes: null, lastKey: r.key }, r.sheet);
+    }
+    startPolling();
+  } catch (e) {
+    console.error(e);
+    const sub = $('#gateSub');
+    if (sub) sub.textContent = 'Não consegui abrir: ' + e.message;
+    toast('Não consegui abrir: ' + e.message, 'warn');
+  }
+}
+async function newNpc() {
+  const name = (window.prompt('Nome do NPC:') || '').trim();
+  if (!name) return;
+  const id = 'npc-' + slugify(name) + '-' + randToken(4);
+  try {
+    await dbPut('/meta/npcs/' + encodeURIComponent(id), { id: id, name: name });
+    MP.npcs[id] = { id: id, name: name };
+    loadingSheet = true;
+    applyState({ name: name });
+    loadingSheet = false;
+    await openSession({ id: id, kind: 'npc', role: 'master', master: true, name: name, playerAes: null, lastKey: null }, snapshot());
+    startPolling();
+    persistNow();
+  } catch (e) {
+    loadingSheet = false;
+    console.error(e);
+    toast('Não consegui criar o NPC: ' + e.message, 'warn');
+  }
+}
+async function changePlayerPassword(id, newPass) {
+  const m = MP.metaPlayers[id];
+  if (!m) throw new Error('personagem não encontrado');
+  const oldPass = await decStr(m.pass, MP.masterAes);
+  const oldKey = await derivePlayerKey(oldPass, m.salt);
+  const r = await findLatestDecrypt(id, oldKey, 'enc');
+  const newSalt = b64u(randBytes(16));
+  const newKey = await derivePlayerKey(newPass, newSalt);
+  const at = Date.now();
+  const revKey = String(at).padStart(13, '0') + '-' + b64u(randBytes(3));
+  const rev = { v: 1, at: at, by: 'master', enc: await encJson(r.sheet, newKey) };
+  await dbPut('/revs/' + encodeURIComponent(id) + '/' + revKey, rev);
+  const upd = { id: id, name: m.name, salt: newSalt, pass: await encStr(newPass, MP.masterAes) };
+  await dbPut('/meta/players/' + encodeURIComponent(id), upd);
+  MP.metaPlayers[id] = upd;
+  if (session && session.id === id && session.kind === 'pj') {
+    session.playerAes = newKey; session.salt = newSalt; session.password = newPass;
+    session.lastKey = revKey; session.dirty = false;
+  }
+}
+
+/* ---------- Trocar de ficha ---------- */
+function switchButton() {
+  if (!session) return;
+  const cur = currentTab();
+  if (cur) cur.pane = sheetPane;
+  if (session.dirty) persistNow();
+  clearInterval(pollTimer);
+  session = null;
+  refreshMeta().then(() => {
+    if (MP.master) showMasterGate(); else showPlayerGate();
+  }).catch(showServerOffline);
+}
+
+/* ---------- Inicialização ---------- */
+/* Com o servidor local (http://localhost), o service worker guarda a página
+   no cache: depois da primeira abertura ela abre mesmo com o servidor desligado. */
+function registerSW() {
+  if (!('serviceWorker' in navigator)) return;
+  if (!/^https?:$/.test(location.protocol)) return; // file:// não registra SW
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+async function bootGate() {
+  const hm = /(?:^#|&)m=([^&]+)/.exec(location.hash || '');
+  if (hm) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
+  try { await refreshMeta(); } catch (e) { console.warn(e); showServerOffline(); return; }
+  let mk = null;
+  try { mk = localStorage.getItem('mp.master') || sessionStorage.getItem('mp.master'); } catch (e) {}
+  if (mk) {
+    try {
+      const aes = await aesImportRaw(unb64u(mk));
+      let ok = true;
+      const ids = Object.keys(MP.metaPlayers || {});
+      if (ids.length) ok = (await decStr(MP.metaPlayers[ids[0]].pass, aes)) != null;
+      if (!ok) throw new Error('chave-mestre inválida');
+      MP.master = true; MP.masterKey = mk; MP.masterAes = aes;
+      showMasterGate();
+      return;
+    } catch (e) {
+      console.warn(e);
+      clearMasterSession();
+    }
+  }
+  showPlayerGate();
+}
+function init() {
+  buildSkills();
+  wire();
+  wireTabs();
+  wireSheetTabs();
+  wireInfo();
+  wireAspectHelp();
+  wireDice();
+  wireInventory();
+  wireSkillRandom();
+  setMode('edit');
+  showPane('ficha');
+  renderPD();
+  growAll();
+  computeLocks();
+  renderTabs();
+  registerSW();
+  bootGate();
+}
+document.addEventListener('DOMContentLoaded', init);
