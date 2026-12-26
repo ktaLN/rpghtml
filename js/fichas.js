@@ -1722,7 +1722,12 @@ function renderRollPool(resetScroll) {
     who.style.color = rollContrast(bg);
     const res = document.createElement('span'); res.className = 'roll-res';
     res.textContent = r.expr + ' = ' + r.total;
-    row.append(t, who, res);
+    row.append(t, who);
+    if (r.by === 'master') {
+      const mb = document.createElement('span'); mb.className = 'roll-by'; mb.textContent = 'mestre';
+      row.append(mb);
+    }
+    row.append(res);
     hist.appendChild(row);
   });
   hist.scrollTop = resetScroll ? 0 : keep;
@@ -1736,7 +1741,7 @@ async function fetchRollPool(force) {
     let listChanged = false, colorChanged = false;
     if (rr.status === 'fulfilled') {
       const list = rollListFrom(rr.value || {});
-      const sig = list.map((r) => [r.at, r.id, r.name, r.expr, r.total].join('|')).join('~');
+      const sig = list.map((r) => [r.at, r.id, r.name, r.expr, r.total, r.by || ''].join('|')).join('~');
       if (sig !== rollListSig) { rollListSig = sig; rollPool = list; listChanged = true; }
     }
     if (cc.status === 'fulfilled') {
@@ -1784,6 +1789,7 @@ function currentRollEntry(results, mod, total, expr) {
   });
   return {
     at: Date.now(), id: session.id, name: session.name || 'PJ',
+    by: session.master ? 'master' : 'player',
     expr: expr, mod: mod, total: total, groups: groups
   };
 }

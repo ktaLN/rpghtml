@@ -351,6 +351,7 @@ body.view-mode .inv-check{opacity:.6}
 .roll-entry{display:flex;flex-wrap:wrap;align-items:center;gap:5px 7px;padding:5px 0}
 .roll-time{flex:0 0 auto;font:700 11px/1.2 var(--f-body);letter-spacing:.3px;color:var(--muted);font-variant-numeric:tabular-nums}
 .roll-who{flex:0 0 auto;display:inline-block;max-width:100%;padding:2px 7px;border:1.5px solid currentColor;border-radius:2px;font:800 12px/1.3 var(--f-body);letter-spacing:.2px;overflow-wrap:anywhere}
+.roll-by{flex:0 0 auto;font:800 9px/1.2 var(--f-body);letter-spacing:1px;text-transform:uppercase;color:var(--ink);border:1.5px solid var(--ink);padding:1px 5px;border-radius:2px;background:#fff}
 .roll-res{flex:1 1 auto;min-width:0;font:700 12.5px/1.3 var(--f-body);color:#222;overflow-wrap:anywhere}
 .rc-preview{display:flex;justify-content:center;margin:0 0 14px;padding:10px;border:2px dashed #bbb}
 .rc-preview .roll-who{font-size:14px;padding:3px 10px}
