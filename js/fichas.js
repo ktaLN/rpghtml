@@ -205,6 +205,24 @@ function saveMeta() {
     }));
   } catch (e) { /* cota cheia: ignora */ }
 }
+/* Sessão da aba do navegador (sessionStorage): recarregar a página reabre a
+   ficha em que estava. Fecha a aba, some. */
+const SS_RESUME = 'mp.resume';
+function saveResume() {
+  if (!session || !session.id) return;
+  try {
+    const r = {
+      id: session.id, kind: session.kind, master: !!session.master,
+      role: session.role || '', name: session.name || '', pane: sheetPane || 'ficha'
+    };
+    if (!session.master && session.kind === 'pj') r.password = session.password || '';
+    sessionStorage.setItem(SS_RESUME, JSON.stringify(r));
+  } catch (e) {}
+}
+function clearResume() {
+  try { sessionStorage.removeItem(SS_RESUME); } catch (e) {}
+}
+
 /* Grava a aba ativa na nuvem (criptografada). O localStorage só guarda uma
    cópia local leve, sem senha, como reserva se a rede cair no meio da edição. */
 function persistNow() {
@@ -294,6 +312,7 @@ function activateTab(t) {
   $('#gate').hidden = true;
   $('#gateBody').innerHTML = '';
   document.body.classList.toggle('is-master', !!(session && session.master));
+  const rcBtn = $('#btnRollColor'); if (rcBtn) rcBtn.hidden = !(session && session.kind === 'pj');
   if (session) {
     $('#whoami').textContent = session.master ? ('Mestre · ' + session.name) : session.name;
     document.title = t.name + ' — Multipunk';
@@ -341,6 +360,7 @@ function closeTab(id) {
     clearInterval(pollTimer);
     session = null;
     activeTabId = null;
+    clearResume();
     renderTabs(); saveMeta();
     refreshMeta().then(() => { if (MP.master) showMasterGate(); else showPlayerGate(); }).catch(showServerOffline);
     return;
@@ -413,6 +433,7 @@ function wireTabs() {
   window.addEventListener('pagehide', () => { clearTimeout(saveTimer); persistNow(); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { clearTimeout(saveTimer); persistNow(); }
+    else if (session && sheetPane === 'dice') { try { fetchRollPool(true); } catch (e) {} }
   });
 }
 
@@ -1365,7 +1386,10 @@ function showPane(pane, save) {
   });
   if (pane === 'inv') renderInventory();
   if (pane === 'ficha') { try { growAll(); } catch (e) {} }
+  if (pane === 'dice') { try { fitDiceHist(); startRollPolling(); } catch (e) {} }
+  else { try { stopRollPolling(); } catch (e) {} }
   if (save) { try { localStorage.setItem('fateModSheet.pane', pane); } catch (e) {} }
+  if (session) saveResume();
 }
 function wireSheetTabs() {
   const tabs = $('#sheetTabs');
@@ -1642,6 +1666,136 @@ function rollD20Pity() {
   if (v < 12) pitySet(Math.min(15, streak + 1));
   return v;
 }
+/* ---------------- Pool de rolagens compartilhada (/rolls) ----------------
+   Ficam só as 20 últimas. Rolagem feita pelo mestre estando numa ficha de
+   NPC não é gravada (e entradas marcadas como NPC são filtradas na leitura).
+   A cor do nome de cada PJ fica em /public/rollColors/{id}. */
+const ROLL_LIMIT = 20;
+const ROLL_POLL_MS = 2500;
+const ROLL_DEFAULT_COLOR = '#111111';
+const ROLL_PRESETS = ['#111111', '#37474f', '#c62828', '#ad1457', '#6a1b9a', '#283593', '#1565c0', '#00838f', '#2e7d32', '#ef6c00', '#f9a825', '#8d6e63', '#f48fb1', '#b39ddb', '#90caf9', '#a5d6a7', '#ffe082', '#ffab91'];
+let rollPool = [];        // entradas normalizadas, mais novas primeiro
+let rollColors = {};      // id do PJ -> { color, at }
+let rollPollTimer = null, rollPolling = false;
+let rollListSig = null, rollColorSig = null;
+
+function rollHex(v) { v = String(v || '').trim(); return /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : ''; }
+function rollContrast(hex) {
+  const h = rollHex(hex) || ROLL_DEFAULT_COLOR;
+  const c = [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]
+    .map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
+  const lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  return lum > 0.42 ? '#111111' : '#ffffff';
+}
+function rollColorOf(id, fallback) {
+  const own = rollColors[id] && rollColors[id].color;
+  return rollHex(own) || rollHex(fallback) || ROLL_DEFAULT_COLOR;
+}
+function rollEntryOk(r) {
+  if (!r || typeof r !== 'object') return false;
+  if (r.kind === 'npc' || r.hidden === true || r.npc === true) return false; // NPC do mestre nunca aparece
+  if (typeof r.at !== 'number' || !isFinite(r.at) || r.at <= 0) return false;
+  if (typeof r.total !== 'number' || !isFinite(r.total)) return false;
+  if (typeof r.id !== 'string' || !r.id) return false;
+  if (typeof r.name !== 'string' || !r.name) return false;
+  if (typeof r.expr !== 'string' || !r.expr) return false;
+  return true;
+}
+function rollListFrom(map) {
+  return Object.keys(map || {}).map((k) => ({ key: k, r: map[k] })).filter((x) => rollEntryOk(x.r))
+    .sort((a, b) => (b.r.at - a.r.at) || (a.key < b.key ? 1 : a.key > b.key ? -1 : 0))
+    .slice(0, ROLL_LIMIT).map((x) => x.r);
+}
+function renderRollPool(resetScroll) {
+  const hist = $('#diceHist'); if (!hist) return;
+  const keep = hist.scrollTop;
+  hist.innerHTML = '';
+  rollPool.forEach((r) => {
+    const row = document.createElement('div'); row.className = 'dice-hist-item roll-entry';
+    const t = document.createElement('span'); t.className = 'roll-time';
+    t.textContent = hhmm(new Date(r.at));
+    t.title = new Date(r.at).toLocaleString('pt-BR');
+    const who = document.createElement('span'); who.className = 'roll-who';
+    who.textContent = r.name;
+    const bg = rollColorOf(r.id, r.color);
+    who.style.background = bg;
+    who.style.color = rollContrast(bg);
+    const res = document.createElement('span'); res.className = 'roll-res';
+    res.textContent = r.expr + ' = ' + r.total;
+    row.append(t, who, res);
+    hist.appendChild(row);
+  });
+  hist.scrollTop = resetScroll ? 0 : keep;
+  fitDiceHist();
+}
+async function fetchRollPool(force) {
+  if (rollPolling && !force) return;
+  rollPolling = true;
+  try {
+    const [rr, cc] = await Promise.allSettled([dbGet('/rolls'), dbGet('/public/rollColors')]);
+    let listChanged = false, colorChanged = false;
+    if (rr.status === 'fulfilled') {
+      const list = rollListFrom(rr.value || {});
+      const sig = list.map((r) => [r.at, r.id, r.name, r.expr, r.total].join('|')).join('~');
+      if (sig !== rollListSig) { rollListSig = sig; rollPool = list; listChanged = true; }
+    }
+    if (cc.status === 'fulfilled') {
+      const map = {};
+      const src = cc.value && typeof cc.value === 'object' ? cc.value : {};
+      Object.keys(src).forEach((id) => {
+        const col = rollHex(src[id] && src[id].color);
+        if (col) map[id] = { color: col, at: (src[id] && src[id].at) || 0 };
+      });
+      const sig = JSON.stringify(map);
+      if (sig !== rollColorSig) { rollColorSig = sig; rollColors = map; colorChanged = true; }
+    }
+    if (listChanged || colorChanged) renderRollPool(listChanged);
+  } catch (e) { /* rede oscilou: tenta no próximo ciclo */ }
+  finally { rollPolling = false; }
+}
+function stopRollPolling() {
+  if (rollPollTimer) { clearInterval(rollPollTimer); rollPollTimer = null; }
+}
+function startRollPolling() {
+  stopRollPolling();
+  fetchRollPool(true);
+  rollPollTimer = setInterval(() => { if (document.visibilityState !== 'hidden') fetchRollPool(); }, ROLL_POLL_MS);
+}
+async function pruneRollPool() {
+  const all = await dbGet('/rolls');
+  if (!all || typeof all !== 'object') return;
+  const keys = Object.keys(all).sort();
+  if (keys.length <= ROLL_LIMIT) return;
+  const old = keys.slice(0, keys.length - ROLL_LIMIT);
+  await Promise.all(old.map((k) => dbDelete('/rolls/' + encodeURIComponent(k)).catch(() => {})));
+}
+async function publishRoll(entry) {
+  await dbPost('/rolls', entry);
+  try { await pruneRollPool(); } catch (e) {}
+  await fetchRollPool(true);
+}
+function currentRollEntry(results, mod, total, expr) {
+  if (!session || session.kind !== 'pj') return null;
+  const groups = [];
+  const by = {};
+  results.forEach((r) => {
+    if (!by[r.sides]) { by[r.sides] = { sides: r.sides, vals: [] }; groups.push(by[r.sides]); }
+    by[r.sides].vals.push(r.value);
+  });
+  return {
+    at: Date.now(), id: session.id, name: session.name || 'PJ',
+    expr: expr, mod: mod, total: total, groups: groups
+  };
+}
+function fitDiceHist() {
+  const hist = $('#diceHist'); if (!hist) return;
+  const pane = $('#paneDice');
+  if (!pane || pane.hidden) return;
+  if (!hist.children.length) { hist.style.maxHeight = ''; return; }
+  const top = hist.getBoundingClientRect().top;
+  const avail = Math.max(96, Math.floor(window.innerHeight - top - 25));
+  hist.style.maxHeight = avail + 'px';
+}
 function wireDice() {
   if (!$('#diceStage')) return;
   const SIDES = [4, 6, 8, 10, 12, 20, 100];
@@ -1732,6 +1886,7 @@ function wireDice() {
       }
     });
     renderPool();
+    fitDiceHist();
   }
 
   renderPool();
@@ -1804,14 +1959,31 @@ function wireDice() {
     const expr = parts.join(' + ') + modTxt;
     $('#diceResult').textContent = String(total);
     $('#diceDetail').textContent = expr + ' = ' + total;
-    const hist = $('#diceHist');
-    const item = document.createElement('div');
-    item.className = 'dice-hist-item';
-    item.textContent = expr + ' = ' + total;
-    hist.insertBefore(item, hist.firstChild);
-    while (hist.children.length > 10) hist.removeChild(hist.lastChild);
+    const totalDice = results.length;
+    const poolExpr = SIDES.filter((ss) => groups[ss]).map((ss) => {
+      const vals = groups[ss];
+      const label = (vals.length > 1 ? vals.length : '') + 'D' + ss;
+      return label + ((totalDice > 1 || mod !== 0) ? ' [' + vals.join(', ') + ']' : '');
+    }).join(' + ') + modTxt;
+    const entry = currentRollEntry(results, mod, total, poolExpr);
+    if (entry) {
+      publishRoll(entry).catch((e) => {
+        console.error(e);
+        toast('Não consegui publicar a rolagem no histórico.', 'warn');
+      });
+    }
+    fitDiceHist();
     rolling = false; btn.disabled = false;
   });
+  let histRaf = 0;
+  const queueFit = () => {
+    if (histRaf) return;
+    histRaf = requestAnimationFrame(() => { histRaf = 0; fitDiceHist(); });
+  };
+  window.addEventListener('resize', queueFit);
+  window.addEventListener('orientationchange', queueFit);
+  window.addEventListener('scroll', queueFit, { passive: true });
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', queueFit);
 }
 
 /* ---------------- Coletar / aplicar estado completo ---------------- */
@@ -2274,6 +2446,14 @@ async function dbPut(path, val) {
   });
   if (!r.ok) throw new Error((await r.text()) || ('PUT ' + r.status));
 }
+async function dbPost(path, val) {
+  const r = await fetch(DB_URL + path + '.json', {
+    method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify(val)
+  });
+  if (!r.ok) throw new Error((await r.text()) || ('POST ' + r.status));
+  const j = await r.json();
+  return j && j.name;
+}
 async function dbDelete(path) {
   const r = await fetch(DB_URL + path + '.json', { method: 'DELETE' });
   if (!r.ok) throw new Error((await r.text()) || ('DELETE ' + r.status));
@@ -2534,6 +2714,7 @@ async function pollRemote() {
 /* ---------- Portão: lista de Players / mestre / config ---------- */
 function showGate() {
   clearInterval(pollTimer);
+  try { stopRollPolling(); } catch (e) {}
   document.body.classList.add('gated');
   $('#gate').hidden = false;
   $('#gateHead').className = 'gate-head';
@@ -2849,7 +3030,7 @@ function showConfigPanel() {
   const bImp = document.createElement('button'); bImp.className = 'gate-btn'; bImp.type = 'button'; bImp.textContent = 'Importar NPC (JSON)';
   bImp.addEventListener('click', () => $('#fileJson').click());
   const bOut = document.createElement('button'); bOut.className = 'gate-btn danger'; bOut.type = 'button'; bOut.textContent = 'Sair do mestre';
-  bOut.addEventListener('click', () => { clearMasterSession(); refreshMeta().then(showPlayerGate).catch(showServerOffline); });
+  bOut.addEventListener('click', () => { clearResume(); clearMasterSession(); refreshMeta().then(showPlayerGate).catch(showServerOffline); });
   row.append(bNew, bImp, bOut);
   body.appendChild(row);
   const row2 = document.createElement('div'); row2.className = 'gate-row';
@@ -2937,6 +3118,7 @@ function switchButton() {
   if (cur) cur.pane = sheetPane;
   if (session.dirty) persistNow();
   clearInterval(pollTimer);
+  clearResume();
   session = null;
   refreshMeta().then(() => {
     if (MP.master) showMasterGate(); else showPlayerGate();
@@ -2950,6 +3132,49 @@ function registerSW() {
   if (!('serviceWorker' in navigator)) return;
   if (!/^https?:$/.test(location.protocol)) return; // file:// não registra SW
   navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+async function tryResumeSession() {
+  let r = null;
+  try { r = JSON.parse(sessionStorage.getItem(SS_RESUME) || 'null'); } catch (e) {}
+  if (!r || !r.id) return false;
+  try {
+    if (r.master) {
+      if (!MP.master || !MP.masterAes) return false;
+      if (r.kind === 'pj') {
+        const m = MP.metaPlayers[r.id];
+        if (!m) throw new Error('personagem não encontrado');
+        const pass = await decStr(m.pass, MP.masterAes);
+        if (pass == null) throw new Error('chave-mestre não decifra esta ficha');
+        const key = await derivePlayerKey(pass, m.salt);
+        const rev = await findLatestDecrypt(r.id, key, 'enc');
+        await openSession({ id: r.id, kind: 'pj', role: 'master', master: true, name: m.name || r.id, playerAes: key, salt: m.salt, password: pass, lastKey: rev.key }, rev.sheet);
+      } else {
+        const rev = await findLatestDecrypt(r.id, MP.masterAes, 'menc');
+        const nm = (MP.npcs[r.id] && MP.npcs[r.id].name) || r.name || r.id;
+        await openSession({ id: r.id, kind: 'npc', role: 'master', master: true, name: nm, playerAes: null, lastKey: rev.key }, rev.sheet);
+      }
+      startPolling();
+    } else {
+      if (r.kind !== 'pj' || !r.password) return false;
+      const meta = MP.metaPlayers[r.id];
+      if (!meta) throw new Error('personagem não encontrado');
+      const key = await derivePlayerKey(r.password, meta.salt);
+      const rev = await findLatestDecrypt(r.id, key, 'enc');
+      await openSession({ id: r.id, kind: 'pj', role: 'player', master: false, name: meta.name || r.name || r.id, playerAes: key, salt: meta.salt, password: r.password, lastKey: rev.key }, rev.sheet);
+      startPolling();
+    }
+    if (r.pane && r.pane !== 'ficha') {
+      try {
+        const cur = currentTab(); if (cur) cur.pane = r.pane;
+        showPane(r.pane, false);
+      } catch (e) {}
+    }
+    return true;
+  } catch (e) {
+    console.warn('não consegui retomar a ficha:', e);
+    clearResume();
+    return false;
+  }
 }
 async function bootGate() {
   const hm = /(?:^#|&)m=([^&]+)/.exec(location.hash || '');
@@ -2965,14 +3190,69 @@ async function bootGate() {
       if (ids.length) ok = (await decStr(MP.metaPlayers[ids[0]].pass, aes)) != null;
       if (!ok) throw new Error('chave-mestre inválida');
       MP.master = true; MP.masterKey = mk; MP.masterAes = aes;
-      showMasterGate();
-      return;
     } catch (e) {
       console.warn(e);
       clearMasterSession();
     }
   }
-  showPlayerGate();
+  if (await tryResumeSession()) return;
+  if (MP.master) showMasterGate();
+  else showPlayerGate();
+}
+function wireRollColor() {
+  const btn = $('#btnRollColor'), modal = $('#rollColorModal');
+  if (!btn || !modal) return;
+  const input = $('#rollColorInput'), prev = $('#rollColorPreview'), presets = $('#rollColorPresets');
+  let draft = ROLL_DEFAULT_COLOR;
+  const paint = () => {
+    prev.textContent = (session && session.name) || '';
+    prev.style.background = draft;
+    prev.style.color = rollContrast(draft);
+    if (rollHex(input.value) !== draft) input.value = draft;
+    $$('.rc-swatch', presets).forEach((b) => b.classList.toggle('on', b.dataset.color === draft));
+  };
+  ROLL_PRESETS.forEach((c) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'rc-swatch'; b.dataset.color = c; b.style.background = c;
+    b.setAttribute('aria-label', 'Cor ' + c);
+    b.addEventListener('click', () => { draft = c; paint(); });
+    presets.appendChild(b);
+  });
+  input.addEventListener('input', () => {
+    draft = rollHex(input.value) || ROLL_DEFAULT_COLOR;
+    prev.style.background = draft;
+    prev.style.color = rollContrast(draft);
+    $$('.rc-swatch', presets).forEach((b) => b.classList.toggle('on', b.dataset.color === draft));
+  });
+  btn.addEventListener('click', () => {
+    if (!session || session.kind !== 'pj') return;
+    draft = rollColorOf(session.id);
+    paint();
+    openModal(modal);
+  });
+  const close = () => { modal.hidden = true; };
+  $('#rollColorClose').addEventListener('click', close);
+  $('#rollColorCancel').addEventListener('click', close);
+  modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+  $('#rollColorSave').addEventListener('click', async () => {
+    if (!session || session.kind !== 'pj') return;
+    const id = session.id, color = rollHex(draft) || ROLL_DEFAULT_COLOR;
+    const saveBtn = $('#rollColorSave');
+    saveBtn.disabled = true;
+    try {
+      const at = Date.now();
+      await dbPut('/public/rollColors/' + encodeURIComponent(id), { color: color, at: at });
+      rollColors[id] = { color: color, at: at };
+      rollColorSig = JSON.stringify(rollColors);
+      renderRollPool(false);
+      close();
+      toast('Cor do nome salva.');
+    } catch (e) {
+      console.error(e);
+      toast('Não consegui salvar a cor: ' + e.message, 'warn');
+    }
+    saveBtn.disabled = false;
+  });
 }
 function init() {
   buildSkills();
@@ -2982,6 +3262,7 @@ function init() {
   wireInfo();
   wireAspectHelp();
   wireDice();
+  wireRollColor();
   wireInventory();
   wireSkillRandom();
   setMode('edit');

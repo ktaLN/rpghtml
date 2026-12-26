@@ -7,8 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="dice/style.css?v=17">
-<link rel="stylesheet" href="css/fichas.css?v=17">
+<link rel="stylesheet" href="dice/style.css?v=19">
+<link rel="stylesheet" href="css/fichas.css?v=19">
 </head>
 <body class="gated">
 
@@ -309,6 +309,9 @@
     <section class="panel" id="pDice">
       <div class="panel-h">
         <div class="ph-left"><span class="pnum">09</span><h2>Dados</h2></div>
+        <div class="ph-right">
+          <button class="ib ib-dark" id="btnRollColor" type="button" title="Cor do nome nas rolagens" aria-label="Cor do nome nas rolagens" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .66.39 1.26 1 1.51H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></button>
+        </div>
       </div>
       <div class="panel-body">
         <div class="dice-inner">
@@ -379,12 +382,32 @@
   </div>
 </div>
 
+<!-- Popup da cor do nome nas rolagens -->
+<div class="modal" id="rollColorModal" hidden role="dialog" aria-modal="true" aria-labelledby="rollColorTitle">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 id="rollColorTitle">Cor do nome</h2>
+      <button class="modal-x" id="rollColorClose" type="button" aria-label="Fechar">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="rc-preview"><span class="roll-who" id="rollColorPreview"></span></div>
+      <label class="lbl" for="rollColorInput">Cor de fundo</label>
+      <input type="color" id="rollColorInput" class="rc-input" value="#111111">
+      <div class="rc-presets" id="rollColorPresets" role="group" aria-label="Cores prontas"></div>
+      <div class="gate-row">
+        <button class="gate-btn primary" id="rollColorSave" type="button">Salvar</button>
+        <button class="gate-btn" id="rollColorCancel" type="button">Cancelar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Entradas de arquivo ocultas -->
 <input type="file" id="fileJson" accept=".json,application/json" multiple hidden>
 <input type="file" id="fileSession" accept=".json,application/json" hidden>
 <input type="file" id="filePhoto" accept="image/*" hidden>
 
-<script src="dice/css-dice-roller.js?v=17"></script>
-<script src="js/fichas.js?v=17"></script>
+<script src="dice/css-dice-roller.js?v=19"></script>
+<script src="js/fichas.js?v=19"></script>
 </body>
 </html>
