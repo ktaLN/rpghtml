@@ -56,6 +56,7 @@ const INV_DEF_COLS = 8, INV_DEF_ROWS = 5;
 let invContainers = [];
 let invActive = null;
 let invSel = null;   // { cid, id }
+let invEditorOpen = false; // editor só abre pelo lápis (ou ao criar item)
 let invBoxEdit = null; // cid do bolso aberto para edição (mestre)
 
 /* ---------------- Vagas de perícia por nível ----------------
@@ -768,7 +769,12 @@ function invSanitizeItems(raw, cols, rows, seen) {
     let id = (typeof r.id === 'string' && r.id) ? r.id : invNewId();
     while (seen.has(id)) id = invNewId();
     seen.add(id);
-    const it = { id: id, name: String(r.name == null ? 'Item' : r.name), x: x, y: y, w: w, h: h, note: String(r.note == null ? '' : r.note) };
+    const it = {
+      id: id, name: String(r.name == null ? 'Item' : r.name), x: x, y: y, w: w, h: h,
+      note: String(r.note == null ? '' : r.note),
+      qty: Math.max(1, Math.min(999999, parseInt(r.qty, 10) || 1)),
+      stack: !!r.stack
+    };
     if (!invFitsIn(out, cols, rows, x, y, w, h, null)) {
       const spot = invFindSpotIn(out, cols, rows, w, h);
       if (spot) { it.x = spot.x; it.y = spot.y; }
@@ -810,13 +816,51 @@ function invSelected() {
   const it = c.items.find((o) => o.id === invSel.id); if (!it) return null;
   return { c: c, it: it };
 }
-function invItemLabel(it) { return (it.name || 'Item') + (it.note ? ' — ' + it.note : ''); }
+function invItemQty(it) { return Math.max(1, Math.min(999999, parseInt(it.qty, 10) || 1)); }
+function invStackMatch(a, b) {
+  if (!a || !b || !a.stack || !b.stack) return false;
+  const na = String(a.name || '').trim().toLowerCase(), nb = String(b.name || '').trim().toLowerCase();
+  return !!na && na === nb;
+}
+function invIsLongName(it) { return String(it.name || '').length > 16 && it.w * it.h <= 2; }
+function invItemLabel(it) {
+  const q = invItemQty(it);
+  return (it.name || 'Item') + (it.stack && q > 1 ? ' ×' + q : '') + (it.note ? ' — ' + it.note : '');
+}
 function refreshInvItemEl(c, it) {
   const el = document.querySelector('.inv-item[data-cid="' + c.id + '"][data-id="' + it.id + '"]');
   if (!el) return;
   const nm = $('.inv-item-name', el);
   if (nm) nm.textContent = it.name || 'Item';
+  const inner = $('.inv-item-in', el);
+  if (inner) {
+    const q = invItemQty(it);
+    let badge = $('.inv-item-qty', inner);
+    if (it.stack && q > 1) {
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'inv-item-qty';
+        const sz = $('.inv-item-size', inner);
+        inner.insertBefore(badge, sz || null);
+      }
+      badge.textContent = '×' + q;
+    } else if (badge) badge.remove();
+  }
+  el.classList.toggle('long', invIsLongName(it));
+  const sz = $('.inv-item-size', el);
+  if (sz) sz.textContent = it.w + '×' + it.h;
   el.title = invItemLabel(it);
+}
+function updateInvSelBar() {
+  const bar = $('#invSelBar'); if (!bar) return;
+  const sel = invSelected();
+  const show = !!(sel && mode === 'edit');
+  bar.hidden = !show;
+  document.body.classList.toggle('inv-sel-active', show);
+  if (!show) return;
+  const q = invItemQty(sel.it);
+  $('#invSelName').textContent = (sel.it.name || 'Item') + (sel.it.stack && q > 1 ? ' ×' + q : '');
+  $('#invSelRotate').hidden = sel.it.w === sel.it.h;
 }
 function fillSelect(sel, max, val, suffix) {
   if (!sel) return;
@@ -831,15 +875,29 @@ function fillSelect(sel, max, val, suffix) {
 function updateInvEditor() {
   const ed = $('#invEditor'); if (!ed) return;
   const sel = invSelected();
-  if (!sel) { ed.hidden = true; return; }
+  if (!sel || !invEditorOpen) { ed.hidden = true; return; }
   const c = sel.c, it = sel.it;
+  const ro = mode === 'view';
   ed.hidden = false;
   $('#invEdTitle').textContent = (mode === 'view' ? 'Item' : 'Editar item') + ' — ' + (c.name || 'Bolso');
   fillSelect($('#invW'), c.cols, it.w, ' quadr.');
   fillSelect($('#invH'), c.rows, it.h, ' quadr.');
   $('#invName').value = it.name || '';
   $('#invNote').value = it.note || '';
-  const ro = mode === 'view';
+  $('#invStack').checked = !!it.stack;
+  $('#invQty').value = String(invItemQty(it));
+  $('#invQty').disabled = ro || !it.stack;
+  const mv = $('#invMoveBox');
+  if (mv) {
+    mv.innerHTML = '';
+    invContainers.forEach((o) => {
+      const opt = document.createElement('option');
+      opt.value = o.id; opt.textContent = o.name || 'Bolso';
+      mv.appendChild(opt);
+    });
+    mv.value = c.id;
+    mv.disabled = ro || invContainers.length < 2;
+  }
   $('#invName').readOnly = ro;
   $('#invNote').readOnly = ro;
   $('#invW').disabled = ro;
@@ -904,13 +962,15 @@ function renderInventory() {
         const cell = document.createElement('div');
         cell.className = 'inv-cell';
         cell.dataset.x = String(x); cell.dataset.y = String(y);
+        if (x === c.cols - 1) cell.style.borderRight = '0';
+        if (y === c.rows - 1) cell.style.borderBottom = '0';
         grid.appendChild(cell);
       }
     }
     c.items.forEach((it) => {
       const el = document.createElement('div');
       const selected = invSel && invSel.cid === c.id && invSel.id === it.id;
-      el.className = 'inv-item' + (it.w === 1 && it.h === 1 ? ' s1' : '') + (selected ? ' sel' : '');
+      el.className = 'inv-item' + (it.w === 1 && it.h === 1 ? ' s1' : '') + (invIsLongName(it) ? ' long' : '') + (selected ? ' sel' : '');
       el.dataset.id = it.id;
       el.dataset.cid = c.id;
       el.style.left = (it.x / c.cols * 100) + '%';
@@ -923,6 +983,13 @@ function renderInventory() {
       nm.className = 'inv-item-name';
       nm.textContent = it.name || 'Item';
       inner.appendChild(nm);
+      const qtyN = invItemQty(it);
+      if (it.stack && qtyN > 1) {
+        const qb = document.createElement('span');
+        qb.className = 'inv-item-qty';
+        qb.textContent = '×' + qtyN;
+        inner.appendChild(qb);
+      }
       if (it.w > 1 || it.h > 1) {
         const s = document.createElement('span');
         s.className = 'inv-item-size';
@@ -943,9 +1010,11 @@ function renderInventory() {
     box.appendChild(p);
   }
   updateInvEditor();
+  updateInvSelBar();
 }
 function openInvEditor(cid, id, focusName) {
   invSel = { cid: cid, id: id };
+  invEditorOpen = true;
   invActive = cid;
   renderInventory();
   if (focusName) {
@@ -956,12 +1025,24 @@ function openInvEditor(cid, id, focusName) {
 }
 function closeInvEditor() {
   invSel = null;
+  invEditorOpen = false;
   const ed = $('#invEditor'); if (ed) ed.hidden = true;
   $$('.inv-item.sel').forEach((el) => el.classList.remove('sel'));
+  updateInvSelBar();
+}
+function rotateInvSelected() {
+  const sel = invSelected(); if (!sel || mode === 'view') return;
+  const c = sel.c, it = sel.it;
+  if (it.w === it.h) return;
+  const w = it.h, h = it.w;
+  if (!invFits(c, it.x, it.y, w, h, it.id)) { toast('Não cabe virado aqui — mova o item antes.', 'warn'); return; }
+  it.w = w; it.h = h;
+  renderInventory(); scheduleSave();
 }
 function wireInventory() {
   const box = $('#invContainers');
   if (!box) return;
+  let invSuppressClick = false;
   box.addEventListener('click', (e) => {
     const btnEdit = e.target.closest && e.target.closest('[data-act="edit-box"]');
     if (btnEdit) {
@@ -993,7 +1074,15 @@ function wireInventory() {
     }
     const elItem = e.target.closest && e.target.closest('.inv-item');
     if (elItem) {
-      if (mode === 'view') openInvEditor(elItem.dataset.cid, elItem.dataset.id, false);
+      if (invSuppressClick) return;
+      const cid = elItem.dataset.cid, id = elItem.dataset.id;
+      if (mode === 'view') { openInvEditor(cid, id, false); return; }
+      if (!invSel || invSel.cid !== cid || invSel.id !== id) {
+        invSel = { cid: cid, id: id };
+        invEditorOpen = false;
+        invActive = cid;
+        renderInventory();
+      }
       return;
     }
     const cell = e.target.closest && e.target.closest('.inv-cell');
@@ -1004,7 +1093,7 @@ function wireInventory() {
     if (!c) return;
     const x = parseInt(cell.dataset.x, 10), y = parseInt(cell.dataset.y, 10);
     if (!invFits(c, x, y, 1, 1, null)) return;
-    const it = { id: invNewId(), name: '', x: x, y: y, w: 1, h: 1, note: '' };
+    const it = { id: invNewId(), name: '', x: x, y: y, w: 1, h: 1, note: '', qty: 1, stack: false };
     c.items.push(it);
     invActive = c.id;
     renderInventory();
@@ -1053,41 +1142,97 @@ function wireInventory() {
     if (!c) return;
     const it = c.items.find((o) => o.id === el.dataset.id);
     if (!it) return;
+    /* Primeiro toque só destaca o item; arrastar só depois de destacado. */
+    const isSel = invSel && invSel.cid === c.id && invSel.id === it.id;
+    if (!isSel) return;
     e.preventDefault();
-    invActive = c.id;
-    const rect = grid.getBoundingClientRect();
-    const cw = rect.width / c.cols, ch = rect.height / c.rows;
-    const start = { px: e.clientX, py: e.clientY, x: it.x, y: it.y };
-    let moved = false, cand = { x: it.x, y: it.y }, valid = true;
+    const rect = el.getBoundingClientRect();
+    const start = { px: e.clientX, py: e.clientY };
+    const grabX = ((e.clientX - rect.left) / rect.width) * it.w;
+    const grabY = ((e.clientY - rect.top) / rect.height) * it.h;
+    const ghost = el.cloneNode(true);
+    ghost.classList.remove('sel', 'dragging', 'bad');
+    ghost.classList.add('inv-ghost');
+    ghost.style.width = rect.width + 'px';
+    ghost.style.height = rect.height + 'px';
+    ghost.style.left = rect.left + 'px';
+    ghost.style.top = rect.top + 'px';
+    let moved = false, lastTarget = null, hoverBox = null;
+    const clearHover = () => {
+      if (hoverBox) { hoverBox.classList.remove('drop-target'); hoverBox = null; }
+    };
+    const posGhost = (ev) => {
+      ghost.style.left = (ev.clientX - (grabX / it.w) * rect.width) + 'px';
+      ghost.style.top = (ev.clientY - (grabY / it.h) * rect.height) + 'px';
+    };
+    const computeTarget = (ev) => {
+      const under = document.elementFromPoint(ev.clientX, ev.clientY);
+      const g = under && under.closest && under.closest('.inv-grid');
+      const b = under && under.closest && under.closest('.inv-box');
+      const boxEl = g ? g.closest('.inv-box') : b;
+      if (!boxEl) { clearHover(); return null; }
+      const tc = invContainer(boxEl.dataset.cid);
+      if (!tc) { clearHover(); return null; }
+      if (hoverBox !== boxEl) { clearHover(); hoverBox = boxEl; hoverBox.classList.add('drop-target'); }
+      if (g) {
+        const r = g.getBoundingClientRect();
+        const cw = r.width / tc.cols, ch = r.height / tc.rows;
+        const nx = Math.max(0, Math.min(tc.cols - it.w, Math.round((ev.clientX - r.left) / cw - grabX)));
+        const ny = Math.max(0, Math.min(tc.rows - it.h, Math.round((ev.clientY - r.top) / ch - grabY)));
+        const over = tc.items.find((o) => !(tc.id === c.id && o.id === it.id) && invStackMatch(o, it) &&
+          nx < o.x + o.w && nx + it.w > o.x && ny < o.y + o.h && ny + it.h > o.y);
+        if (over) return { c: tc, x: over.x, y: over.y, merge: over };
+        if (!invFits(tc, nx, ny, it.w, it.h, tc.id === c.id ? it.id : null)) return null;
+        return { c: tc, x: nx, y: ny, merge: null };
+      }
+      /* Soltou no cabeçalho do bolso: encaixa no primeiro espaço livre. */
+      if (tc.id === c.id) return null;
+      const spot = invFindSpot(tc, it.w, it.h);
+      if (!spot) return null;
+      return { c: tc, x: spot.x, y: spot.y, merge: null };
+    };
     try { el.setPointerCapture(e.pointerId); } catch (err) {}
     el.classList.add('dragging');
+    document.body.appendChild(ghost);
     const move = (ev) => {
-      const dx = Math.round((ev.clientX - start.px) / cw);
-      const dy = Math.round((ev.clientY - start.py) / ch);
-      if (!moved && (Math.abs(ev.clientX - start.px) > 4 || Math.abs(ev.clientY - start.py) > 4)) moved = true;
+      if (!moved && (Math.abs(ev.clientX - start.px) > 5 || Math.abs(ev.clientY - start.py) > 5)) moved = true;
       if (!moved) return;
-      const nx = Math.max(0, Math.min(c.cols - it.w, start.x + dx));
-      const ny = Math.max(0, Math.min(c.rows - it.h, start.y + dy));
-      cand = { x: nx, y: ny };
-      valid = invFits(c, nx, ny, it.w, it.h, it.id);
-      el.style.left = (nx / c.cols * 100) + '%';
-      el.style.top = (ny / c.rows * 100) + '%';
-      el.classList.toggle('bad', !valid);
+      posGhost(ev);
+      lastTarget = computeTarget(ev);
+      ghost.classList.toggle('bad', !lastTarget);
     };
-    const end = () => {
+    const end = (ev) => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);
       el.classList.remove('dragging', 'bad');
-      if (!moved) { openInvEditor(c.id, it.id, false); return; }
-      if (valid && (cand.x !== it.x || cand.y !== it.y)) {
-        it.x = cand.x; it.y = cand.y;
-        renderInventory();
-        scheduleSave();
-      } else {
-        if (!valid) toast('Não cabe aí — outro item ocupa o espaço.', 'warn');
-        renderInventory();
+      clearHover();
+      ghost.remove();
+      if (!moved) { lastTarget = null; return; }
+      invSuppressClick = true;
+      setTimeout(() => { invSuppressClick = false; }, 80);
+      const cancelled = ev && ev.type === 'pointercancel';
+      const drop = cancelled ? null : lastTarget;
+      if (!drop) { renderInventory(); return; }
+      const tc = drop.c;
+      if (drop.merge) {
+        const qTotal = Math.min(999999, invItemQty(drop.merge) + invItemQty(it));
+        drop.merge.qty = qTotal;
+        c.items = c.items.filter((o) => o.id !== it.id);
+        invActive = tc.id;
+        invSel = { cid: tc.id, id: drop.merge.id };
+        renderInventory(); scheduleSave();
+        toast('Itens empilhados (×' + qTotal + ').');
+        return;
       }
+      if (tc.id === c.id && drop.x === it.x && drop.y === it.y) { renderInventory(); return; }
+      c.items = c.items.filter((o) => o.id !== it.id);
+      it.x = drop.x; it.y = drop.y;
+      tc.items.push(it);
+      invActive = tc.id;
+      invSel = { cid: tc.id, id: it.id };
+      renderInventory(); scheduleSave();
+      if (tc.id !== c.id) toast('Item movido para ' + (tc.name || 'Bolso') + '.');
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', end);
@@ -1095,13 +1240,60 @@ function wireInventory() {
   });
   $('#invEdClose').addEventListener('click', closeInvEditor);
   $('#invDone').addEventListener('click', closeInvEditor);
+  const selEdit = $('#invSelEdit'), selRotate = $('#invSelRotate'), selClose = $('#invSelClose');
+  if (selEdit) selEdit.addEventListener('click', () => {
+    const sel = invSelected(); if (!sel) return;
+    openInvEditor(sel.c.id, sel.it.id, false);
+  });
+  if (selRotate) selRotate.addEventListener('click', rotateInvSelected);
+  if (selClose) selClose.addEventListener('click', closeInvEditor);
+  const stackCb = $('#invStack'), qtyInp = $('#invQty'), moveSel = $('#invMoveBox');
+  if (stackCb) stackCb.addEventListener('change', () => {
+    const sel = invSelected(); if (!sel || mode === 'view') return;
+    sel.it.stack = !!stackCb.checked;
+    if (!sel.it.stack) sel.it.qty = 1;
+    qtyInp.disabled = !sel.it.stack;
+    qtyInp.value = String(invItemQty(sel.it));
+    renderInventory(); scheduleSave();
+  });
+  if (qtyInp) {
+    qtyInp.addEventListener('input', () => {
+      const sel = invSelected(); if (!sel || mode === 'view') return;
+      const n = parseInt(qtyInp.value, 10);
+      sel.it.qty = (isFinite(n) && n > 0) ? Math.min(999999, n) : 1;
+      refreshInvItemEl(sel.c, sel.it);
+      scheduleSave();
+    });
+    qtyInp.addEventListener('change', () => {
+      const sel = invSelected(); if (!sel) return;
+      qtyInp.value = String(invItemQty(sel.it));
+    });
+  }
+  if (moveSel) moveSel.addEventListener('change', () => {
+    const sel = invSelected(); if (!sel || mode === 'view') return;
+    const from = sel.c, it = sel.it, to = invContainer(moveSel.value);
+    if (!to || to.id === from.id) return;
+    const spot = invFindSpot(to, it.w, it.h);
+    if (!spot) {
+      toast('Não cabe ' + it.w + '×' + it.h + ' em ' + (to.name || 'Bolso') + '.', 'warn');
+      moveSel.value = from.id;
+      return;
+    }
+    from.items = from.items.filter((o) => o.id !== it.id);
+    it.x = spot.x; it.y = spot.y;
+    to.items.push(it);
+    invActive = to.id;
+    invSel = { cid: to.id, id: it.id };
+    renderInventory(); scheduleSave();
+    toast('Item movido para ' + (to.name || 'Bolso') + '.');
+  });
   $('#btnInvAdd').addEventListener('click', () => {
     if (mode !== 'edit') return;
     const c = invContainer(invActive) || invContainers[0];
     if (!c) { toast(invIsMaster() ? 'Crie um bolso primeiro em “+ Bolso / mochila”.' : 'Nenhum bolso no inventário.', 'warn'); return; }
     const spot = invFindSpot(c, 1, 1);
     if (!spot) { toast('Não cabe outro item 1×1 em ' + (c.name || 'Bolso') + '.', 'warn'); return; }
-    const it = { id: invNewId(), name: '', x: spot.x, y: spot.y, w: 1, h: 1, note: '' };
+    const it = { id: invNewId(), name: '', x: spot.x, y: spot.y, w: 1, h: 1, note: '', qty: 1, stack: false };
     c.items.push(it);
     invActive = c.id;
     renderInventory();
@@ -1145,14 +1337,7 @@ function wireInventory() {
   };
   $('#invW').addEventListener('change', applySize);
   $('#invH').addEventListener('change', applySize);
-  $('#invRotate').addEventListener('click', () => {
-    const sel = invSelected(); if (!sel || mode === 'view') return;
-    const c = sel.c, it = sel.it;
-    const w = it.h, h = it.w;
-    if (!invFits(c, it.x, it.y, w, h, it.id)) { toast('Não cabe virado aqui — mova o item antes.', 'warn'); return; }
-    it.w = w; it.h = h;
-    renderInventory(); scheduleSave();
-  });
+  $('#invRotate').addEventListener('click', rotateInvSelected);
   $('#invDelete').addEventListener('click', () => {
     const sel = invSelected(); if (!sel || mode === 'view') return;
     const c = sel.c, it = sel.it;
@@ -1303,7 +1488,8 @@ const INFO = {
     title: 'Inventário',
     sections: [
       ['Bolsos e mochilas', 'O inventário é uma maleta estilo RE4 dividida em bolsos/mochilas. Cada bolso tem seu próprio tamanho (largura × altura em quadradinhos). O mestre pode criar, redimensionar, renomear e excluir bolsos.'],
-      ['Itens', 'Clique num quadradinho vazio ou em <b>+ Item</b> para adicionar; arraste para mover; clique no item para editar nome, tamanho e anotação; use <b>Virar</b> para girar.'],
+      ['Itens', 'Clique num quadradinho vazio ou em <b>+ Item</b> para adicionar. Toque num item para destacá-lo; com ele destacado dá para arrastar (inclusive para outro bolso), girar e usar o lápis para editar nome, tamanho, quantidade e anotação.'],
+      ['Empilhar', 'Marque <b>Empilhável</b> e informe a quantidade para vários itens iguais ocuparem um só espaço (ex.: dinheiro, facas). Arrastar um item empilhável em cima de outro de mesmo nome junta as quantidades.'],
       ['Tamanho', 'Cada item ocupa um retângulo de quadradinhos (ex.: 1×1, 2×3). Itens não podem se sobrepor nem sair do bolso.'],
       ['Mestre', 'Só o mestre vê os controles <b>Editar bolso</b> e <b>+ Bolso / mochila</b>. Jogadores continuam podendo adicionar, mover e editar itens nos bolsos que existem.']
     ]
@@ -1639,7 +1825,8 @@ function collectState() {
         containers: invContainers.map((c) => ({
           id: c.id, name: c.name, cols: c.cols, rows: c.rows,
           items: c.items.map((it) => ({
-            id: it.id, name: it.name, x: it.x, y: it.y, w: it.w, h: it.h, note: it.note
+            id: it.id, name: it.name, x: it.x, y: it.y, w: it.w, h: it.h, note: it.note,
+            qty: invItemQty(it), stack: !!it.stack
           }))
         }))
       }

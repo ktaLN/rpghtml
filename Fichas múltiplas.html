@@ -7,8 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="dice/style.css?v=14">
-<link rel="stylesheet" href="css/fichas.css?v=14">
+<link rel="stylesheet" href="dice/style.css?v=15">
+<link rel="stylesheet" href="css/fichas.css?v=15">
 </head>
 <body class="gated">
 
@@ -282,12 +282,23 @@
             <div><label class="lbl" for="invH">Altura</label><select id="invH" class="field"></select></div>
             <button class="btn tiny edit-only" id="invRotate" type="button">Virar</button>
           </div>
+          <div class="inv-ed-row inv-ed-stack">
+            <label class="inv-check edit-only"><input type="checkbox" id="invStack"> Empilhável</label>
+            <div class="inv-fld-qty"><label class="lbl" for="invQty">Quantidade</label><input id="invQty" class="field" type="number" min="1" step="1" inputmode="numeric" value="1"></div>
+            <div class="inv-fld-box"><label class="lbl" for="invMoveBox">Bolso</label><select id="invMoveBox" class="field"></select></div>
+          </div>
           <label class="lbl" for="invNote">Anotação</label>
           <textarea id="invNote" class="field" rows="2" placeholder="Estado, quantidade, dano, onde está…"></textarea>
           <div class="inv-ed-actions">
             <button class="btn tiny edit-only" id="invDelete" type="button">Remover item</button>
             <button class="btn tiny" id="invDone" type="button">Fechar</button>
           </div>
+        </div>
+        <div class="inv-selbar" id="invSelBar" hidden>
+          <span class="inv-selbar-name" id="invSelName"></span>
+          <button class="inv-selbtn" id="invSelEdit" type="button" title="Editar item" aria-label="Editar item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"></path><path d="M13.5 6.5l4 4"></path></svg></button>
+          <button class="inv-selbtn" id="invSelRotate" type="button" title="Girar item" aria-label="Girar item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3"></path><path d="M20 4v7h-7"></path></svg></button>
+          <button class="inv-selbtn" id="invSelClose" type="button" title="Fechar seleção" aria-label="Fechar seleção">×</button>
         </div>
       </div>
     </section>
@@ -373,7 +384,7 @@
 <input type="file" id="fileSession" accept=".json,application/json" hidden>
 <input type="file" id="filePhoto" accept="image/*" hidden>
 
-<script src="dice/css-dice-roller.js?v=14"></script>
-<script src="js/fichas.js?v=14"></script>
+<script src="dice/css-dice-roller.js?v=15"></script>
+<script src="js/fichas.js?v=15"></script>
 </body>
 </html>
