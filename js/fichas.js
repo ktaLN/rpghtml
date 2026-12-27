@@ -2059,7 +2059,9 @@ function rollD20Pity() {
    NPC não é gravada (e entradas marcadas como NPC são filtradas na leitura).
    A cor do nome de cada PJ fica em /public/rollColors/{id}. */
 const ROLL_LIMIT = 20;
+const ROLL_TTL_MS = 15 * 60 * 1000; // rolagens antigas somem do chat de dados a cada 15 min
 const ROLL_POLL_MS = 2500;
+const rollDeleting = {}; // chaves de /rolls já em exclusão (evita repetir)
 const ROLL_DEFAULT_COLOR = '#111111';
 const ROLL_PRESETS = ['#111111', '#37474f', '#c62828', '#ad1457', '#6a1b9a', '#283593', '#1565c0', '#00838f', '#2e7d32', '#ef6c00', '#f9a825', '#8d6e63', '#f48fb1', '#b39ddb', '#90caf9', '#a5d6a7', '#ffe082', '#ffab91'];
 let rollPool = [];        // entradas normalizadas, mais novas primeiro
@@ -2098,10 +2100,23 @@ function rollEntryOk(r) {
   if (typeof r.expr !== 'string' || !r.expr) return false;
   return true;
 }
-function rollListFrom(map) {
-  return Object.keys(map || {}).map((k) => ({ key: k, r: map[k] })).filter((x) => rollEntryOk(x.r))
+function rollListFrom(map, now) {
+  const cutoff = (now || Date.now()) - ROLL_TTL_MS;
+  return Object.keys(map || {}).map((k) => ({ key: k, r: map[k] }))
+    .filter((x) => rollEntryOk(x.r) && x.r.at >= cutoff)
     .sort((a, b) => (b.r.at - a.r.at) || (a.key < b.key ? 1 : a.key > b.key ? -1 : 0))
     .slice(0, ROLL_LIMIT).map((x) => x.r);
+}
+/* apaga do /rolls o que passou de 15 min (roda junto com a leitura do chat) */
+function pruneExpiredRolls(raw, now) {
+  const cutoff = now - ROLL_TTL_MS;
+  Object.keys(raw || {}).forEach((k) => {
+    const r = raw[k];
+    if (!r || typeof r !== 'object' || typeof r.at !== 'number' || !isFinite(r.at)) return;
+    if (r.at >= cutoff || rollDeleting[k]) return;
+    rollDeleting[k] = true;
+    dbDelete('/rolls/' + encodeURIComponent(k)).catch(() => {}).then(() => { delete rollDeleting[k]; });
+  });
 }
 function renderRollPool(resetScroll) {
   const hist = $('#diceHist'); if (!hist) return;
@@ -2137,7 +2152,10 @@ async function fetchRollPool(force) {
     const [rr, cc] = await Promise.allSettled([dbGet('/rolls'), dbGet('/public/rollColors')]);
     let listChanged = false, colorChanged = false;
     if (rr.status === 'fulfilled') {
-      const list = rollListFrom(rr.value || {});
+      const raw = rr.value && typeof rr.value === 'object' ? rr.value : {};
+      const now = Date.now();
+      try { pruneExpiredRolls(raw, now); } catch (e) {}
+      const list = rollListFrom(raw, now);
       const sig = list.map((r) => [r.at, r.id, r.name, r.expr, r.total, r.by || ''].join('|')).join('~');
       if (sig !== rollListSig) { rollListSig = sig; rollPool = list; listChanged = true; }
     }

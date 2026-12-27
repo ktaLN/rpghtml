@@ -45,6 +45,7 @@
   let panStart = null, pinchStart = null;
   let draft = null, lineDraft = null, rectDraft = null, tokenDrag = null;
   let selection = []; // índices dos traços selecionados (ferramenta Selecionar)
+  let selTokens = []; // tokens selecionados: [{ kind:'pj'|'npc', id }]
   let selUndo = []; // histórico de seleções para o Desfazer
   let moveArmed = false; // botão Mover ativo: arrastar move a seleção
   let lassoDraft = null; // { pts:[[sx,sy]...], start, moved }
@@ -385,15 +386,43 @@
       if (b.x + b.w > x2) x2 = b.x + b.w;
       if (b.y + b.h > y2) y2 = b.y + b.h;
     });
+    selTokens.forEach(function (t) {
+      const pos = tokenWorldPos(t);
+      if (!pos) return;
+      const sp = w2s(pos.x, pos.y);
+      const r = TOKEN_R + 2;
+      any = true;
+      if (sp[0] - r < x1) x1 = sp[0] - r;
+      if (sp[1] - r < y1) y1 = sp[1] - r;
+      if (sp[0] + r > x2) x2 = sp[0] + r;
+      if (sp[1] + r > y2) y2 = sp[1] + r;
+    });
     if (!any) return null;
     return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
   }
   function drawSelection() {
-    if (!selection.length) return;
     selection.forEach(function (idx) {
       const s = state.strokes[idx];
       if (s) { ctx.save(); drawSelectGlow(s); ctx.restore(); }
     });
+  }
+  function drawSelectionTokens() {
+    selTokens.forEach(function (t) {
+      const pos = tokenWorldPos(t);
+      if (!pos) return;
+      const sp = w2s(pos.x, pos.y);
+      ctx.save();
+      ctx.beginPath(); ctx.arc(sp[0], sp[1], TOKEN_R + 8, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(21,101,192,.16)'; ctx.fill();
+      ctx.lineWidth = 9; ctx.strokeStyle = 'rgba(21,101,192,.20)'; ctx.stroke();
+      ctx.setLineDash([5, 4]);
+      ctx.lineWidth = 1.8; ctx.strokeStyle = '#1565c0'; ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    });
+  }
+  function drawSelectionBox() {
+    if (!hasSelection()) return;
     const b = selectionBoundsScreen();
     if (!b) return;
     ctx.save();
@@ -570,6 +599,8 @@
     ctx.save(); drawStrokes(); ctx.restore();
     if (selection.length) { ctx.save(); drawSelection(); ctx.restore(); }
     ctx.save(); drawTokens(); ctx.restore();
+    if (selTokens.length) { ctx.save(); drawSelectionTokens(); ctx.restore(); }
+    if (hasSelection()) { ctx.save(); drawSelectionBox(); ctx.restore(); }
     if (eraser) { ctx.save(); drawEraseSwath(); drawEraseHits(); ctx.restore(); }
     ctx.save(); drawDrafts(); ctx.restore();
     if (lassoDraft) { ctx.save(); drawLasso(); ctx.restore(); }
@@ -668,6 +699,66 @@
     }
   }
   /* ---------------- Seleção livre (aditiva, laço e mover em conjunto) ---------------- */
+  function tokenWorldPos(t) {
+    if (!t) return null;
+    if (t.kind === 'pj') {
+      const list = players();
+      const idx = list.findIndex(function (p) { return p.id === t.id; });
+      if (idx < 0) return null;
+      return playerTokenPos(t.id, idx, list.length);
+    }
+    const n = state.npcs.find(function (nn) { return nn.id === t.id; });
+    return n ? { x: n.x, y: n.y } : null;
+  }
+  function allTokens() {
+    const out = [];
+    const list = players();
+    list.forEach(function (p, i) {
+      const pos = playerTokenPos(p.id, i, list.length);
+      out.push({ kind: 'pj', id: p.id, x: pos.x, y: pos.y });
+    });
+    state.npcs.forEach(function (n) { out.push({ kind: 'npc', id: n.id, x: n.x, y: n.y }); });
+    return out;
+  }
+  function tokenExists(t) {
+    if (!t) return false;
+    if (t.kind === 'pj') return players().some(function (p) { return p.id === t.id; });
+    return state.npcs.some(function (n) { return n.id === t.id; });
+  }
+  function hasSelection() { return selection.length > 0 || selTokens.length > 0; }
+  function snapshotSelection() {
+    return {
+      strokes: selection.slice(),
+      tokens: selTokens.map(function (t) { return { kind: t.kind, id: t.id }; })
+    };
+  }
+  function applySelDrag(sd, dx, dy) {
+    sd.indices.forEach(function (i) {
+      if (sd.origs[i]) moveStrokeTo(i, sd.origs[i], dx, dy);
+    });
+    sd.tokens.forEach(function (t) {
+      if (t.kind === 'pj') {
+        state.tokens[t.id] = { x: round1(t.x + dx), y: round1(t.y + dy) };
+      } else {
+        const n = state.npcs.find(function (nn) { return nn.id === t.id; });
+        if (n) { n.x = round1(t.x + dx); n.y = round1(t.y + dy); }
+      }
+    });
+  }
+  function restoreSelDrag(sd) {
+    sd.indices.forEach(function (i) {
+      if (sd.origs[i] && state.strokes[i]) state.strokes[i] = JSON.parse(JSON.stringify(sd.origs[i]));
+    });
+    sd.tokens.forEach(function (t) {
+      if (t.kind === 'pj') {
+        if (t.had) state.tokens[t.id] = { x: t.x, y: t.y };
+        else delete state.tokens[t.id];
+      } else {
+        const n = state.npcs.find(function (nn) { return nn.id === t.id; });
+        if (n) { n.x = t.x; n.y = t.y; }
+      }
+    });
+  }
   function pointInPoly(px, py, poly) {
     let inside = false;
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -712,10 +803,20 @@
     }
     return false;
   }
+  function tokenInLasso(t, poly) {
+    if (!poly || poly.length < 3) return false;
+    const sp = w2s(t.x, t.y);
+    if (pointInPoly(sp[0], sp[1], poly)) return true;
+    for (let i = 0; i < poly.length; i++) {
+      const c = poly[i], d = poly[(i + 1) % poly.length];
+      if (distToSeg(sp[0], sp[1], c[0], c[1], d[0], d[1]) <= TOKEN_R + 3) return true;
+    }
+    return false;
+  }
   function updateSelTools() {
     const bar = document.getElementById('mapSelTools');
     if (!bar) return;
-    if (!selection.length || tool !== 'select' || !isMaster() || !visible) { bar.hidden = true; return; }
+    if (!hasSelection() || tool !== 'select' || !isMaster() || !visible) { bar.hidden = true; return; }
     const b = selectionBoundsScreen();
     if (!b) { bar.hidden = true; return; }
     bar.hidden = false;
@@ -738,18 +839,25 @@
     updateSelTools();
     if (canvas && tool === 'select' && isMaster()) canvas.style.cursor = moveArmed ? 'move' : 'crosshair';
   }
-  function addToSelection(indices) {
-    if (!indices || !indices.length) return false;
-    const cur = {};
-    selection.forEach(function (i) { cur[i] = true; });
+  function addToSelection(indices, tokens) {
+    const curS = {};
+    selection.forEach(function (i) { curS[i] = true; });
     let added = false;
-    indices.forEach(function (i) {
-      if (i >= 0 && i < state.strokes.length && !cur[i]) { cur[i] = true; added = true; }
+    (indices || []).forEach(function (i) {
+      if (i >= 0 && i < state.strokes.length && !curS[i]) { curS[i] = true; added = true; }
+    });
+    const nextTokens = selTokens.slice();
+    (tokens || []).forEach(function (t) {
+      if (!t || !tokenExists(t)) return;
+      if (nextTokens.some(function (x) { return x.kind === t.kind && x.id === t.id; })) return;
+      nextTokens.push({ kind: t.kind, id: t.id });
+      added = true;
     });
     if (!added) return false;
-    selUndo.push(selection.slice());
+    selUndo.push(snapshotSelection());
     if (selUndo.length > 30) selUndo.shift();
-    selection = Object.keys(cur).map(Number).sort(function (a, b) { return a - b; });
+    selection = Object.keys(curS).map(Number).sort(function (a, b) { return a - b; });
+    selTokens = nextTokens;
     moveArmed = false;
     updateSelectionUI();
     requestDraw();
@@ -757,6 +865,7 @@
   }
   function clearSelectionState(resetHistory) {
     selection = [];
+    selTokens = [];
     moveArmed = false;
     lassoDraft = null;
     selDrag = null;
@@ -774,7 +883,7 @@
     if (!window.confirm('Apagar tudo do mapa? Desenhos, textos e NPCs somem e os tokens voltam ao centro.')) return;
     pushUndo(serialize(state));
     state = { tokens: {}, npcs: [], strokes: [] };
-    selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
     eraser = null; ruler = null; lineDraft = null; rectDraft = null; draft = null;
     renderNpcList(); renderNpcExisting();
     updateSelectionUI();
@@ -871,7 +980,7 @@
   /* ---------------- Desfazer / refazer / salvar ---------------- */
   function updateHistoryUI() {
     const u = document.getElementById('mapUndo'), r = document.getElementById('mapRedo');
-    if (u) u.disabled = !undoStack.length && !selection.length;
+    if (u) u.disabled = !undoStack.length && !hasSelection();
     if (r) r.disabled = !redoStack.length;
   }
   function pushUndo(snap) {
@@ -883,10 +992,11 @@
   function undoMap() {
     if (!isMaster()) return;
     /* com seleção ativa, Desfazer remove a última seleção (passo a passo) */
-    if (selection.length || selUndo.length) {
-      const prev = selUndo.length ? selUndo.pop() : [];
-      selection = prev.filter(function (i) { return i >= 0 && i < state.strokes.length; });
-      if (!selection.length) moveArmed = false;
+    if (hasSelection() || selUndo.length) {
+      const prev = selUndo.length ? selUndo.pop() : { strokes: [], tokens: [] };
+      selection = (prev.strokes || []).filter(function (i) { return i >= 0 && i < state.strokes.length; });
+      selTokens = (prev.tokens || []).filter(tokenExists);
+      if (!hasSelection()) moveArmed = false;
       lassoDraft = null;
       updateSelectionUI();
       requestDraw();
@@ -897,7 +1007,7 @@
     redoStack.push(serialize(state));
     if (redoStack.length > 25) redoStack.shift();
     try { state = cleanState(JSON.parse(prev)); } catch (e) {}
-    eraser = null; selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    eraser = null; selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
     draw(); updateSelectionUI();
     saveMap();
   }
@@ -907,7 +1017,7 @@
     undoStack.push(serialize(state));
     if (undoStack.length > 25) undoStack.shift();
     try { state = cleanState(JSON.parse(next)); } catch (e) {}
-    eraser = null; selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    eraser = null; selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
     draw(); updateSelectionUI();
     saveMap();
   }
@@ -988,7 +1098,7 @@
               state = parsed;
               stateAt = Math.max(stateAt, at);
               loaded = true;
-              eraser = null; selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+              eraser = null; selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
               undoStack.length = 0;
               redoStack.length = 0;
               updateHistoryUI();
@@ -1050,7 +1160,7 @@
     if (!canUseTool(t)) return;
     tool = t;
     eraser = null; lineDraft = null; ruler = null;
-    selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
     updateToolUI();
     requestDraw();
   }
@@ -1135,7 +1245,7 @@
     pushUndo(serialize(state));
     state = clean;
     draft = null; lineDraft = null; rectDraft = null; tokenDrag = null; eraser = null; ruler = null;
-    selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
     renderNpcList(); renderNpcExisting();
     updateHistoryUI();
     draw();
@@ -1396,10 +1506,7 @@
   /* ---------------- Gestos ---------------- */
   function cancelGesture() {
     if (gesture === 'selmove' && selDrag) {
-      const sd = selDrag;
-      sd.indices.forEach(function (i) {
-        if (sd.origs[i] && state.strokes[i]) state.strokes[i] = JSON.parse(JSON.stringify(sd.origs[i]));
-      });
+      restoreSelDrag(selDrag);
       draw();
     }
     if (gesture === 'token' && tokenDrag) {
@@ -1495,14 +1602,27 @@
     }
     if (!m) return;
     if (activeTool === 'select') {
-      if (moveArmed && selection.length) {
+      if (moveArmed && hasSelection()) {
         const w = s2w(p.x, p.y);
+        const list = players();
         selDrag = {
-          indices: selection.slice(), origs: {},
+          indices: selection.slice(), origs: {}, tokens: [],
           start: { x: w[0], y: w[1] }, snap: serialize(state), moved: false
         };
         selection.forEach(function (i) {
           if (state.strokes[i]) selDrag.origs[i] = JSON.parse(JSON.stringify(state.strokes[i]));
+        });
+        selTokens.forEach(function (t) {
+          if (t.kind === 'pj') {
+            const idx = list.findIndex(function (pp) { return pp.id === t.id; });
+            if (idx < 0) return;
+            const cur = playerTokenPos(t.id, idx, list.length);
+            const stored = state.tokens && state.tokens[t.id];
+            selDrag.tokens.push({ kind: 'pj', id: t.id, x: stored ? stored.x : cur.x, y: stored ? stored.y : cur.y, had: !!stored });
+          } else {
+            const n = state.npcs.find(function (nn) { return nn.id === t.id; });
+            if (n) selDrag.tokens.push({ kind: 'npc', id: t.id, x: n.x, y: n.y });
+          }
         });
         gesture = 'selmove';
         requestDraw();
@@ -1571,9 +1691,7 @@
     if (gesture === 'selmove' && selDrag) {
       const w = s2w(p.x, p.y);
       const dx = w[0] - selDrag.start.x, dy = w[1] - selDrag.start.y;
-      selDrag.indices.forEach(function (i) {
-        if (selDrag.origs[i]) moveStrokeTo(i, selDrag.origs[i], dx, dy);
-      });
+      applySelDrag(selDrag, dx, dy);
       if (Math.hypot(dx, dy) * cam.z > 1) selDrag.moved = true;
       requestDraw();
       return;
@@ -1664,12 +1782,21 @@
         if (ld.moved && ld.pts.length >= 3) {
           const found = [];
           state.strokes.forEach(function (s, i) { if (strokeInLasso(s, ld.pts)) found.push(i); });
-          addToSelection(found);
-          if (!found.length) { updateSelectionUI(); requestDraw(); }
+          const foundTokens = allTokens().filter(function (t) { return tokenInLasso(t, ld.pts); })
+            .map(function (t) { return { kind: t.kind, id: t.id }; });
+          addToSelection(found, foundTokens);
+          if (!found.length && !foundTokens.length) { updateSelectionUI(); requestDraw(); }
         } else {
-          const idx = hitStrokeAt(ld.start.x, ld.start.y);
-          if (idx >= 0) addToSelection([idx]);
-          else { updateSelectionUI(); requestDraw(); }
+          const th = hitToken(ld.start.x, ld.start.y);
+          if (th) {
+            const ref = th.kind === 'pj' ? { kind: 'pj', id: th.id }
+              : { kind: 'npc', id: state.npcs[th.index] && state.npcs[th.index].id };
+            addToSelection([], [ref]);
+          } else {
+            const idx = hitStrokeAt(ld.start.x, ld.start.y);
+            if (idx >= 0) addToSelection([idx], []);
+            else { updateSelectionUI(); requestDraw(); }
+          }
         }
       }
       return;
@@ -1679,9 +1806,7 @@
       selDrag = null; gesture = null;
       const w = s2w(p.x, p.y);
       const dx = w[0] - sd.start.x, dy = w[1] - sd.start.y;
-      sd.indices.forEach(function (i) {
-        if (sd.origs[i]) moveStrokeTo(i, sd.origs[i], dx, dy);
-      });
+      applySelDrag(sd, dx, dy);
       if (sd.snap !== serialize(state)) {
         pushUndo(sd.snap);
         saveMap();
@@ -1861,7 +1986,7 @@
     const selMoveBtn = document.getElementById('mapSelMove');
     if (selMoveBtn) selMoveBtn.addEventListener('click', function (e) {
       e.preventDefault();
-      if (!isMaster() || !selection.length) return;
+      if (!isMaster() || !hasSelection()) return;
       moveArmed = !moveArmed;
       updateSelectionUI();
       requestDraw();
@@ -1902,7 +2027,7 @@
     cancelGesture();
     pointers.clear();
     stopPoll();
-    selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
     updateHistoryUI();
     updateSelTools();
   }
