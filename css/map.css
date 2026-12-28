@@ -2,9 +2,11 @@
    Arquivo: css/map.css (dividido de css/fichas.css; ordem de carregamento importa) */
 /* [SEC:MAP] */
 /* ---------- Mapa compartilhado (grade infinita + tokens + desenho) ---------- */
-.map-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:0 0 12px}
-.map-group{display:flex;align-items:center;gap:5px;padding-right:10px;border-right:2px solid #d0d0d0}
-.map-group:last-child{border-right:0;padding-right:0}
+.map-bar{display:flex;flex-direction:column;gap:6px;margin:0 0 10px}
+.map-row{display:flex;align-items:center;gap:4px;min-width:0}
+.map-row-tools{display:flex;gap:4px;flex:1 1 auto}
+.map-history{display:flex;align-items:center;gap:4px}
+.map-sep{width:2px;height:24px;background:#d0d0d0;margin:0 3px;flex:0 0 auto}
 .map-btn{flex:0 0 auto;width:38px;height:38px;padding:0;display:inline-grid;place-items:center;border:2px solid var(--ink);background:#fff;color:var(--ink);box-shadow:2px 2px 0 var(--ink);cursor:pointer}
 .map-btn svg{display:block;width:18px;height:18px}
 .map-btn:hover{background:#f1f1f1}
@@ -13,6 +15,26 @@
 .map-btn:disabled{opacity:.35;cursor:default;box-shadow:none;transform:none}
 .map-btn:disabled:hover{background:#fff;color:var(--ink)}
 .map-btn:focus-visible{outline:2px dashed var(--ink);outline-offset:2px}
+/* grossura contextual (só aparece com Desenhar / Linha / Retângulo) */
+.map-thick{display:flex;align-items:stretch;height:38px;border:2px solid var(--ink);background:#fff;flex:0 0 auto}
+.map-thick[hidden]{display:none!important}
+.map-thick-btn{width:34px;padding:0;border:0;border-right:1px solid #d0d0d0;background:transparent;display:grid;place-items:center;cursor:pointer}
+.map-thick-btn:last-child{border-right:0}
+.map-thick-btn i{display:block;background:var(--ink);border-radius:2px}
+.map-thick-btn.on{background:var(--ink)}
+.map-thick-btn.on i{background:#fff}
+.map-thick-btn:focus-visible{outline:2px dashed var(--ink);outline-offset:-4px}
+/* menu ⋯ de ações */
+.map-more-wrap{position:relative;margin-left:auto;flex:0 0 auto}
+.map-more-btn{font:800 18px/1 var(--f-body);letter-spacing:0}
+.map-menu{position:absolute;right:0;top:calc(100% + 6px);width:238px;max-width:calc(100vw - 48px);background:#fff;border:2px solid var(--ink);box-shadow:4px 4px 0 var(--ink);z-index:14;padding:4px}
+.map-menu[hidden]{display:none!important}
+.map-menu-item{display:flex;align-items:center;gap:9px;width:100%;padding:8px 9px;border:0;background:#fff;color:var(--ink);font:700 11px var(--f-body);letter-spacing:.4px;text-align:left;cursor:pointer}
+.map-menu-item svg{width:16px;height:16px;flex:0 0 16px;display:block}
+.map-menu-item:hover{background:#f1f1f1}
+.map-menu-item.danger{color:#b3261e}
+.map-menu-item:focus-visible{outline:2px dashed var(--ink);outline-offset:-3px}
+.map-menu-sep{height:2px;background:#e2e2e2;margin:4px 2px}
 .map-stage{position:relative;height:clamp(340px,62vh,620px);border:2px solid var(--ink);background:#fff;box-shadow:var(--shadow);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #mapCanvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab;outline:none}
 /* [UI:BOT-ES-FLUTUANTES-DA-SELE-O-] botões flutuantes da seleção (Mover / X) */
@@ -48,10 +70,15 @@ body.notes-open .wrap{padding-bottom:10px}
 body.notes-open #page2{margin-bottom:0}
 body.notes-open .notes-area{min-height:0;overflow:auto;resize:none}
 @media screen and (max-width:640px){
-  .map-bar{gap:7px 8px;margin-bottom:9px}
-  .map-group{gap:3px;padding-right:6px}
+  .map-bar{gap:6px;margin-bottom:9px}
+  .map-row{gap:3px}
+  .map-row-tools{gap:3px}
   .map-btn{width:32px;height:32px}
   .map-btn svg{width:16px;height:16px}
+  .map-thick{height:32px}
+  .map-thick-btn{width:30px}
+  .map-sep{height:22px;margin:0 2px}
+  .map-more-btn{font-size:16px}
   .map-stage{height:clamp(300px,55vh,540px)}
   .map-npc-grid{grid-template-columns:1fr}
   .map-npc-grid .full{grid-column:auto}

@@ -49,6 +49,7 @@
   let selTokens = []; // tokens selecionados: [{ kind:'pj'|'npc', id }]
   let selUndo = []; // histórico de seleções para o Desfazer
   let moveArmed = false; // botão Mover ativo: arrastar move a seleção
+  let spaceHeld = false; // segurar Espaço = mover o mapa temporariamente
   let lassoDraft = null; // { pts:[[sx,sy]...], start, moved }
   let selDrag = null; // { indices, origs, start, snap }
   let ruler = null; // { a:{x,y}, b:{x,y} } em coordenadas de mundo
@@ -1009,6 +1010,23 @@
     updateSelectionUI();
     requestDraw();
   }
+  /* botão Apagar áreas escondidas: remove só os fog, mantendo desenhos, NPCs e tokens */
+  // [FN:clearFog]
+  function clearFog() {
+    if (!isMaster()) return;
+    const has = state.strokes.some(function (s) { return s.k === 'fog'; });
+    if (!has) {
+      try { toast('Não há áreas escondidas.', ''); } catch (e) {}
+      return;
+    }
+    pushUndo(serialize(state));
+    state.strokes = state.strokes.filter(function (s) { return s.k !== 'fog'; });
+    selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    updateSelectionUI();
+    draw();
+    saveMap();
+    try { toast('Áreas escondidas apagadas.', ''); } catch (e) {}
+  }
   /* botão Apagar tudo: limpa desenhos, NPCs e devolve os tokens ao centro */
   // [FN:clearAllMap]
   function clearAllMap() {
@@ -1283,6 +1301,22 @@
 
   // [SEC:MAP:TOOLS]
   /* ---------------- Ferramentas / UI ---------------- */
+  // [FN:closeMapMenu]
+  function closeMapMenu() {
+    const menu = document.getElementById('mapMenu');
+    const btn = document.getElementById('mapMoreBtn');
+    if (menu) menu.hidden = true;
+    if (btn) { btn.classList.remove('on'); btn.setAttribute('aria-expanded', 'false'); }
+  }
+  // [FN:toggleMapMenu]
+  function toggleMapMenu() {
+    const menu = document.getElementById('mapMenu');
+    const btn = document.getElementById('mapMoreBtn');
+    if (!menu) return;
+    const open = menu.hidden;
+    menu.hidden = !open;
+    if (btn) { btn.classList.toggle('on', open); btn.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+  }
   // [FN:canUseTool]
   function canUseTool(t) {
     if (t === 'move' || t === 'ruler') return true;
@@ -1306,9 +1340,12 @@
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
+    const thick = document.getElementById('mapThick');
+    if (thick) thick.hidden = !(m && (tool === 'draw' || tool === 'line' || tool === 'rect'));
     updateHistoryUI();
     if (canvas) {
-      canvas.style.cursor = tool === 'move' ? 'grab'
+      canvas.style.cursor = spaceHeld ? 'grab'
+        : tool === 'move' ? 'grab'
         : tool === 'erase' ? 'cell'
         : tool === 'select' ? (moveArmed ? 'move' : 'crosshair')
         : 'crosshair';
@@ -1318,6 +1355,7 @@
   // [FN:setTool]
   function setTool(t) {
     if (!canUseTool(t)) return;
+    closeMapMenu();
     tool = t;
     eraser = null; lineDraft = null; ruler = null;
     selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
@@ -1744,7 +1782,7 @@
     }
     if (pointers.size > 2) return;
     const m = isMaster();
-    const activeTool = canUseTool(tool) ? tool : 'move';
+    const activeTool = spaceHeld ? 'move' : (canUseTool(tool) ? tool : 'move');
     if (activeTool === 'ruler') {
       const w = s2w(p.x, p.y);
       ruler = { a: { x: w[0], y: w[1] }, b: { x: w[0], y: w[1] } };
@@ -2150,7 +2188,14 @@
       return;
     }
     if (e.altKey) return;
+    if (e.code === 'Space' || e.key === ' ') {
+      e.preventDefault();
+      if (!spaceHeld) { spaceHeld = true; if (canvas) canvas.style.cursor = 'grab'; }
+      return;
+    }
     if (e.key === 'Escape') {
+      const menu = document.getElementById('mapMenu');
+      if (menu && !menu.hidden) { closeMapMenu(); e.preventDefault(); return; }
       if (hasSelection()) { clearSelectionState(true); e.preventDefault(); return; }
       if (gesture || lassoDraft || draft || lineDraft || rectDraft || ruler) { cancelGesture(); updateToolUI(); requestDraw(); e.preventDefault(); }
       return;
@@ -2162,7 +2207,7 @@
     if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomAtCenter(1.25); return; }
     if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomAtCenter(0.8); return; }
     if (e.key === '0') { e.preventDefault(); zoomAtCenter(1 / cam.z); return; }
-    const tools = { v: 'select', h: 'move', p: 'draw', l: 'line', r: 'rect', t: 'text', e: 'erase', i: 'ruler', o: 'fog' };
+    const tools = { v: 'select', b: 'draw', l: 'line', r: 'rect', t: 'text', e: 'erase', o: 'fog', i: 'ruler' };
     const toolKey = tools[String(e.key || '').toLowerCase()];
     if (toolKey) {
       if (canUseTool(toolKey)) { setTool(toolKey); e.preventDefault(); }
@@ -2170,6 +2215,14 @@
     }
   }
 
+  // [FN:onKeyUp]
+  function onKeyUp(e) {
+    if (e.code === 'Space' || e.key === ' ') {
+      if (!spaceHeld) return;
+      spaceHeld = false;
+      if (visible) updateToolUI();
+    }
+  }
   /* no celular o canvas ocupa quase toda a tela, com uma margem pequena embaixo */
   // [FN:fitStage]
   function fitStage() {
@@ -2201,6 +2254,8 @@
     canvas.addEventListener('pointercancel', onCancel);
     canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', function () { if (spaceHeld) { spaceHeld = false; if (visible) updateToolUI(); } });
     canvas.addEventListener('wheel', function (e) {
       if (!visible) return;
       e.preventDefault();
@@ -2215,6 +2270,8 @@
     const bar = document.getElementById('mapBar');
     if (bar) {
       bar.addEventListener('click', function (e) {
+        if (e.target.closest && e.target.closest('#mapMoreBtn')) { toggleMapMenu(); return; }
+        closeMapMenu();
         if (e.target.closest && e.target.closest('#mapNpcBtn')) { openNpcModal(); return; }
         if (e.target.closest && e.target.closest('#mapSaveScene')) { saveScene(); return; }
         if (e.target.closest && e.target.closest('#mapImportBtn')) {
@@ -2230,9 +2287,16 @@
         if (e.target.closest && e.target.closest('#mapUndo')) { undoMap(); return; }
         if (e.target.closest && e.target.closest('#mapRedo')) { redoMap(); return; }
         if (e.target.closest && e.target.closest('#mapClearAll')) { clearAllMap(); return; }
+        if (e.target.closest && e.target.closest('#mapClearFog')) { clearFog(); return; }
         if (e.target.closest && e.target.closest('#mapCenter')) { centerMap(); }
       });
     }
+    document.addEventListener('click', function (e) {
+      const menu = document.getElementById('mapMenu');
+      if (!menu || menu.hidden) return;
+      if (e.target.closest && e.target.closest('.map-more-wrap')) return;
+      closeMapMenu();
+    });
     const selMoveBtn = document.getElementById('mapSelMove');
     if (selMoveBtn) selMoveBtn.addEventListener('click', function (e) {
       e.preventDefault();
@@ -2275,6 +2339,8 @@
   // [FN:leave]
   function leave() {
     visible = false;
+    spaceHeld = false;
+    closeMapMenu();
     document.body.classList.remove('map-open');
     cancelGesture();
     pointers.clear();

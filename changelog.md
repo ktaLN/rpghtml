@@ -5,3 +5,6 @@
 - 2026-12-27: Façanhas em quadros separados com popup de edição e contador de recarga; seleção livre no mapa move desenhos e tokens; chat dos dados expira rolagens com mais de 15 min.
 - 2026-12-28: Código dividido em CSS/JS por área, âncoras `[SEC]`/`[FN]`/`[WIRE]`/`[UI]` e `init.md` para edições mais rápidas.
 - 2026-12-28: Mapa com zoom out até 10%, ferramenta Esconder dos players (fog) e atalhos de teclado (ferramentas, desfazer/refazer, salvar, zoom, Esc/Delete).
+- 2026-12-28: Atalhos do mapa: Espaço (segurar) mover, B desenhar, V selecionar, L linha, R retângulo, T texto, E apagar, O esconder, I régua.
+- 2026-12-28: Botão no mapa para apagar somente as áreas escondidas (fog), com desfazer.
+- 2026-12-28: Barra do mapa reorganizada em duas faixas: ferramentas (9) + histórico/grossura contextual + menu ⋯ com o resto.
