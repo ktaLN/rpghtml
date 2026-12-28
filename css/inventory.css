@@ -1,0 +1,79 @@
+/* [SEC:INVENTORY] Inventário — maleta estilo RE4
+   Arquivo: css/inventory.css (dividido de css/fichas.css; ordem de carregamento importa) */
+/* [SEC:INVENTORY] */
+/* ---------- Inventário — maleta estilo RE4 (grade 8×6) ---------- */
+.inv-bar{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin:0 0 10px}
+.inv-wrap{max-width:720px;margin:0 auto}
+.inv-grid{position:relative;display:grid;border:2px solid var(--ink);background:#fff;user-select:none;-webkit-user-select:none}
+.inv-box{border:2px solid var(--ink);background:#fff;margin:0 0 16px}
+.inv-box:last-child{margin-bottom:0}
+.inv-box-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-bottom:2px solid var(--ink);background:#f7f7f7;flex-wrap:wrap}
+.inv-box-title{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0}
+.inv-box-title b{font:700 13px var(--f-body);letter-spacing:.4px;word-break:break-word}
+.inv-box-size{font:700 10px var(--f-body);letter-spacing:.8px;text-transform:uppercase;color:var(--muted);border:1.5px solid var(--muted);padding:1px 5px}
+.inv-box-edit{padding:10px;border-bottom:2px solid var(--ink);background:#fafafa}
+.inv-box-edit-row{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:0 0 10px}
+.inv-box-edit-row>div{flex:1 1 140px;min-width:0}
+.inv-box-edit-row>div:first-child{flex:1 1 100%}
+.inv-box-edit-row>div.inv-fld-sm{flex:1 1 96px}
+.inv-box-edit select.field{padding:7px 8px}
+.inv-empty{border:2px dashed var(--muted);padding:12px;text-align:center;font:600 12px var(--f-body);color:var(--muted);margin:0 0 14px}
+.inv-bar-btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+body:not(.is-master) .inv-master{display:none!important}
+.inv-box.active .inv-box-head{background:var(--ink);color:#fff}
+.inv-box.active .inv-box-size{border-color:#fff;color:#fff}
+.inv-cell{min-width:0;min-height:0;border-right:1px solid #e2e2e2;border-bottom:1px solid #e2e2e2;background:#fff}
+body:not(.view-mode) .inv-cell:hover{background:#f4f4f4}
+body:not(.view-mode) .inv-cell{cursor:copy}
+.inv-item{position:absolute;z-index:2;padding:3px;cursor:grab}
+body:not(.view-mode) .inv-item{touch-action:none}
+body.view-mode .inv-item{cursor:pointer}
+.inv-item-in{width:100%;height:100%;border:2px solid var(--ink);background:#fff;box-shadow:2px 2px 0 var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;overflow:hidden;padding:3px;text-align:center}
+.inv-item.sel .inv-item-in{outline:2px dashed var(--ink);outline-offset:2px}
+.inv-item.dragging{z-index:5;opacity:.92}
+.inv-item.dragging .inv-item-in{box-shadow:4px 4px 0 var(--ink)}
+.inv-item.bad .inv-item-in{border-style:dashed;background:#f1f1f1;color:#777}
+.inv-item-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;width:100%;max-width:100%;font:700 13px/1.12 var(--f-body);overflow-wrap:anywhere;word-break:break-word;hyphens:auto;text-align:center;overflow:hidden}
+.inv-item.s1 .inv-item-name{font-size:12px;line-height:1.1}
+.inv-item.long .inv-item-name{font-size:12px;line-height:1.1}
+.inv-item-qty{font:800 10.5px/1 var(--f-body);color:var(--ink);background:#fff;padding:0 2px;white-space:nowrap}
+.inv-item-size{font:700 9px/1 var(--f-body);letter-spacing:.4px;color:var(--muted);text-transform:uppercase;white-space:nowrap}
+.inv-item.bad .inv-item-size{color:#777}
+.inv-item.bad .inv-item-qty{color:#777}
+.inv-item.dragging{opacity:.28}
+.inv-ghost{position:fixed;z-index:110;pointer-events:none;opacity:.96}
+.inv-ghost .inv-item-in{box-shadow:4px 4px 0 var(--ink);background:#fff}
+.inv-box.drop-target{outline:3px dashed var(--ink);outline-offset:3px}
+.inv-selbar{position:fixed;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:95;display:flex;align-items:center;gap:6px;max-width:min(92vw,520px);padding:6px 8px 6px 12px;background:var(--ink);color:#fff;border:2px solid #fff;outline:2px solid var(--ink);box-shadow:3px 3px 0 rgba(0,0,0,.35)}
+.inv-selbar[hidden]{display:none!important}
+.inv-selbar-name{font:600 12px var(--f-body);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;margin-right:4px}
+.inv-selbtn{flex:0 0 auto;width:32px;height:32px;display:grid;place-items:center;padding:0;border:1.5px solid #fff;border-radius:6px;background:transparent;color:#fff;cursor:pointer}
+.inv-selbtn svg{width:16px;height:16px;display:block}
+.inv-selbtn:hover{background:#fff;color:var(--ink)}
+.inv-selbtn[hidden]{display:none!important}
+body.inv-sel-active #toast{bottom:calc(62px + env(safe-area-inset-bottom))}
+body.view-mode .inv-selbar{display:none!important}
+.inv-editor .lbl{font-size:10px;letter-spacing:1px;line-height:1.25;margin:10px 0 5px}
+.inv-editor .inv-ed-head + .lbl{margin-top:0}
+.inv-editor .field{font-size:14px;line-height:1.35;padding:8px 10px}
+.inv-editor select.field{min-height:36px}
+.inv-ed-row.inv-ed-stack{align-items:flex-end}
+.inv-check{display:flex;align-items:center;gap:6px;font:600 12px var(--f-body);cursor:pointer;min-height:36px}
+.inv-check input{width:18px;height:18px;margin:0}
+.inv-ed-row>div.inv-fld-qty{flex:0 1 110px}
+.inv-ed-row>div.inv-fld-box{flex:1 1 140px}
+body.view-mode .inv-check{opacity:.6}
+.inv-editor{max-width:720px;margin:16px auto 0;border:2px solid var(--ink);background:#fff;box-shadow:3px 3px 0 var(--ink);padding:12px 14px}
+.inv-ed-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px}
+.inv-ed-head b{font:700 12px var(--f-body);letter-spacing:1.2px;text-transform:uppercase}
+.inv-x{width:26px;height:26px;border:2px solid var(--ink);background:#fff;color:var(--ink);font:800 16px/1 var(--f-body);cursor:pointer;padding:0}
+.inv-x:hover{background:var(--ink);color:#fff}
+.inv-ed-row{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:0 0 12px}
+.inv-ed-row>div{flex:1 1 120px;min-width:0}
+.inv-ed-row select.field{padding:7px 8px}
+.inv-ed-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.page2-head .ph-left{display:flex;align-items:center;gap:9px}
+.page2-head .ib{border-color:var(--ink);color:var(--ink)}
+.page2-head .ib:hover,.page2-head .ib[aria-expanded="true"]{background:var(--ink);color:#fff}
+.page2.panel{padding:0;margin-top:0}
+.page2.panel .panel-body{padding:14px 20px 20px}

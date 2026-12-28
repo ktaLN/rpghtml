@@ -1,0 +1,89 @@
+/* [SEC:OVERLAYS] Popups, rodapé, toast, flash, anotações e modo visualização
+   Arquivo: css/overlays.css (dividido de css/fichas.css; ordem de carregamento importa) */
+/* [SEC:MODALS] */
+/* ---------- Popups (informação e dados) ---------- */
+.modal{position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.55);display:flex;align-items:flex-start;justify-content:center;padding:calc(24px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom));overflow:auto}
+.modal[hidden]{display:none!important}
+.modal-card{width:100%;max-width:560px;background:#fff;border:2px solid var(--ink);box-shadow:6px 6px 0 var(--ink);margin:0 auto}
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--ink);color:#fff;padding:10px 14px}
+.modal-head h2{font:700 15px var(--f-head);letter-spacing:2px;text-transform:uppercase;margin:0}
+.modal-x{flex:0 0 auto;width:28px;height:28px;border:2px solid #fff;background:transparent;color:#fff;font:800 17px/1 var(--f-body);cursor:pointer;padding:0}
+.modal-x:hover{background:#fff;color:var(--ink)}
+.modal-body{padding:14px 16px 18px}
+.info-sec{border-bottom:1px solid #d5d5d5;padding:11px 0}
+.info-sec:first-child{padding-top:0}
+.info-sec:last-child{border-bottom:0;padding-bottom:0}
+.info-sec h3{font:700 11px var(--f-body);letter-spacing:1.2px;text-transform:uppercase;margin:0 0 4px;color:var(--ink)}
+.info-sec p{margin:0;font:500 14px/1.55 var(--f-body);color:#2b2b2b}
+.info-sec p b{font-weight:700;color:var(--ink)}
+.dice-inner{max-width:720px;margin:0 auto}
+.dice-btns{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.dice-btns button{flex:1 1 56px;min-width:52px;padding:11px 6px;border:2px solid var(--ink);background:#fff;color:var(--ink);font:800 14px var(--f-body);letter-spacing:.5px;cursor:pointer;box-shadow:2px 2px 0 var(--ink)}
+.dice-btns button:hover,.dice-btns button.on{background:var(--ink);color:#fff}
+.dice-btns button:active{transform:translate(2px,2px);box-shadow:0 0 0 var(--ink)}
+.dice-pool{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px}
+.dice-pool:empty{display:none}
+.dice-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:2px solid var(--ink);background:#fff;color:var(--ink);font:800 12px var(--f-body);letter-spacing:.4px;cursor:pointer;box-shadow:2px 2px 0 var(--ink)}
+.dice-chip span{font-weight:400;color:var(--muted)}
+.dice-chip:hover{background:var(--ink);color:#fff}
+.dice-chip:hover span{color:#fff}
+.dice-clear{padding:6px 4px;border:0;background:none;color:var(--muted);font:600 10px var(--f-body);text-decoration:underline;cursor:pointer;text-transform:uppercase;letter-spacing:.8px}
+.dice-clear:hover{color:var(--ink)}
+.dice-stage{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0;min-height:96px;margin:2px 0 10px}
+.dice-stage:empty{min-height:0;margin:0}
+#diceStage .dice-wrapper{margin:6px;flex:0 0 auto}
+#diceStage .dice-wrapper .face-content{font-family:var(--f-body)!important;text-shadow:none!important;color:#101010!important}
+#diceStage .dice-wrapper.theme-solid .face-shape{stroke:#101010!important;stroke-width:4px!important}
+.dice-roll-row{display:flex;align-items:center;gap:10px;margin:0 0 12px}
+.dice-mod{display:flex;align-items:center;gap:8px;flex:0 0 auto;margin:0}
+.dice-mod .lbl{margin:0;white-space:nowrap}
+.dice-mod input{width:78px;text-align:center;font:700 15px var(--f-body);padding:7px 8px}
+.dice-roll-btn{flex:1;padding:11px 12px;font-size:12px;box-shadow:3px 3px 0 var(--ink)}
+.dice-roll-btn:disabled{opacity:.5;cursor:default}
+.dice-total{font:800 54px/1 var(--f-head);text-align:center;border:2px solid var(--ink);box-shadow:4px 4px 0 var(--ink);padding:14px 10px;margin:0 0 8px;min-height:84px;display:flex;align-items:center;justify-content:center}
+.dice-detail{text-align:center;font:700 12px var(--f-body);letter-spacing:.6px;text-transform:uppercase;color:var(--muted);min-height:18px;margin:0 0 12px}
+.dice-hist{display:flex;flex-direction:column;gap:4px;overflow-y:auto;overscroll-behavior:contain;border-top:1px solid #d5d5d5;padding-top:8px}
+.dice-hist:empty{display:none}
+.dice-hist-item{flex:0 0 auto;font:500 12.5px var(--f-body);color:#444;padding:3px 0;border-bottom:1px dotted #ddd}
+.dice-hist-item:last-child{border-bottom:0}
+.roll-entry{display:flex;flex-wrap:wrap;align-items:center;gap:5px 7px;padding:5px 0}
+.roll-time{flex:0 0 auto;font:700 11px/1.2 var(--f-body);letter-spacing:.3px;color:var(--muted);font-variant-numeric:tabular-nums}
+.roll-who{flex:0 0 auto;display:inline-block;max-width:100%;padding:2px 7px;border:1.5px solid currentColor;border-radius:2px;font:800 12px/1.3 var(--f-body);letter-spacing:.2px;overflow-wrap:anywhere}
+.roll-by{flex:0 0 auto;font:800 9px/1.2 var(--f-body);letter-spacing:1px;text-transform:uppercase;color:var(--ink);border:1.5px solid var(--ink);padding:1px 5px;border-radius:2px;background:#fff}
+.roll-res{flex:1 1 auto;min-width:0;font:700 12.5px/1.3 var(--f-body);color:#222;overflow-wrap:anywhere}
+.rc-preview{display:flex;justify-content:center;margin:0 0 14px;padding:10px;border:2px dashed #bbb}
+.rc-preview .roll-who{font-size:14px;padding:3px 10px}
+.rc-input{display:block;width:100%;height:46px;padding:2px;border:2px solid var(--ink);background:#fff;cursor:pointer}
+.rc-presets{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 2px}
+.rc-swatch{width:30px;height:30px;padding:0;border:2px solid var(--ink);border-radius:2px;cursor:pointer}
+.rc-swatch.on{outline:2px solid var(--ink);outline-offset:2px}
+
+/* [SEC:FOOTER] */
+/* ---------- Rodapé da ficha / toast ---------- */
+#toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,16px);background:var(--ink);color:#fff;padding:10px 16px;font:600 13px var(--f-body);border:2px solid #fff;outline:2px solid var(--ink);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:100;max-width:92vw;text-align:center}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.warn{background:#b3261e;outline-color:#b3261e;font-size:11.5px;padding:8px 13px}
+
+/* [SEC:FLASH-HP] */
+/* ---------- Flash de HP ---------- */
+@keyframes bump{0%{background:var(--ink);color:#fff}100%{background:#fcfcfc}}
+.bump{animation:bump .45s}
+/* [UI:FLASH-R-PIDO-DOS-BOT-ES-DE-D] Flash rápido dos botões de dano (vermelho) e cura (verde) */
+@keyframes flashRed{0%{background:#c62828;border-color:#c62828;color:#fff;box-shadow:3px 3px 0 #c62828}100%{background:#fff;border-color:var(--ink);color:var(--ink);box-shadow:3px 3px 0 var(--ink)}}
+@keyframes flashGreen{0%{background:#2e7d32;border-color:#2e7d32;color:#fff;box-shadow:3px 3px 0 #2e7d32}100%{background:#fff;border-color:var(--ink);color:var(--ink);box-shadow:3px 3px 0 var(--ink)}}
+.btn.flash-red{animation:flashRed .45s ease-out}
+.btn.flash-green{animation:flashGreen .45s ease-out}
+
+/* [SEC:NOTES] */
+/* ---------- Página 2 — anotações livres (folha em branco) ---------- */
+.page2{background:var(--paper);border:2px solid var(--ink);box-shadow:var(--shadow);margin-top:26px;padding:26px 34px 34px}
+.page2-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:2px solid var(--ink);padding-bottom:10px;margin-bottom:16px}
+.page2-head h2{font:700 15px var(--f-head);letter-spacing:2.5px;text-transform:uppercase}
+.page2-head span{font:500 10px var(--f-body);letter-spacing:1px;text-transform:uppercase;color:var(--muted);text-align:right}
+.notes-area{display:block;width:100%;min-height:720px;border:0;background:transparent;font:500 14px/26px var(--f-body);color:var(--ink);resize:none;overflow:hidden;padding:6px 2px}
+.notes-area:focus{outline:none;background:#fdfdfd}
+.notes-area::placeholder{color:#b5b5b5}
+
+/* [SEC:VIEWMODE] */
+/* ---------- Modo visualização ---------- */
+body.view-mode .edit-only{display:none!important}

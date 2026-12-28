@@ -1,0 +1,55 @@
+/* [SEC:RESPONSIVE] Ajustes responsivos da ficha
+   Arquivo: css/responsive.css (dividido de css/fichas.css; ordem de carregamento importa) */
+/* [SEC:RESPONSIVE] */
+/* ---------- Responsivo ---------- */
+@media screen and (max-width:860px){
+  .aspects-grid{grid-template-columns:1fr}
+  .aspect:first-child{grid-column:auto}
+  .stunt{padding:8px}
+  .two-col{grid-template-columns:1fr}
+  .vitals-grid{grid-template-columns:1fr}
+}
+@media screen and (max-width:640px){
+  .wrap{padding:14px 10px 46px}
+  .panel-body{padding:11px}
+  #toolbar{padding:9px 10px 10px}
+  .tb-head{margin-bottom:8px;gap:8px}
+  .brand .sub{display:none}
+  .brand .logo{font-size:18px}
+  .tb-meta{gap:8px}
+  .tb-actions{display:flex;flex-wrap:nowrap;gap:8px;width:100%}
+  #btnSwitch,#modeToggle{flex:0 0 44px;width:44px;height:40px;min-height:40px;padding:0}
+  #btnSwitch svg,#modeToggle svg{width:18px;height:18px}
+  .tb-save{flex:0 0 44px;width:44px;margin-left:0;padding:0;min-height:40px}
+  .view-switch{margin:8px 0 0;max-width:190px}
+  .view-btn{flex:0 0 auto;min-height:30px;padding:6px 16px;font-size:10px;letter-spacing:.8px}
+  #tabbar{padding:6px 8px 0;gap:5px}
+  #tabList{gap:5px}
+  .tab{min-width:82px;max-width:150px;padding:6px 6px;gap:5px;font-size:9.5px}
+  .tab-x{width:15px;height:15px;font-size:12px}
+  .tab-add{width:26px;height:26px;font-size:16px}
+  .head-grid{grid-template-columns:1fr}
+  .photo-col{max-width:220px}
+  .lvl-tag{flex-basis:60px;padding-right:8px;margin-right:8px}
+  .lvl-tag i{display:none}
+  .lvl-tag b{font-size:17px}
+  .blocks{gap:5px}
+  .skill-box{font-size:11.5px;padding:7px 3px}
+  .hp-line input{width:68px;font-size:20px}
+  .ops{grid-template-columns:1fr}
+  .conseq{flex-wrap:wrap}
+  .conseq textarea{flex:1 1 100%} /* texto em linha própria: não espreme com a caixinha */
+  .mult{margin-left:98px}
+  .page2{padding:16px 14px 22px}
+  .notes-area{min-height:460px;line-height:24px}
+  .c-apply span{display:none}
+  .trash-row{grid-template-columns:minmax(0,1fr) auto;gap:6px 8px}
+  .trash-row .pw-name{grid-column:1;grid-row:1}
+  .trash-days{grid-column:2;grid-row:1;justify-self:end}
+  .trash-row .gate-btn:first-of-type{grid-column:1;grid-row:2}
+  .trash-row .gate-btn:last-of-type{grid-column:2;grid-row:2}
+  .sheet-tab{font-size:9.5px;letter-spacing:.5px;padding:10px 6px}
+  .panel-h .ph-left{gap:7px}
+  .inv-item{padding:1px}
+  .inv-item-in{padding:1px;border-width:1.5px;box-shadow:1px 1px 0 var(--ink)}
+}

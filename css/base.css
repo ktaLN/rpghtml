@@ -1,0 +1,139 @@
+/* [SEC:BASE] Base, tokens, cabeçalho, abas, barra, layout, campos e identidade
+   Arquivo: css/base.css (dividido de css/fichas.css; ordem de carregamento importa) */
+/* =====================================================================
+   FICHA DE PERSONAGEM — FATE CORE MODIFICADO
+   Estética: preto e branco, bordas definidas, sombras sólidas, cantos retos
+   ===================================================================== */
+:root{
+  --ink:#101010;            /* preto principal */
+  --paper:#ffffff;          /* branco papel */
+  --page:#ececec;           /* fundo da página */
+  --muted:#5f5f5f;          /* texto secundário */
+  --lock-bg:#e8e8e8;        /* fundo de bloco bloqueado por nível */
+  --lock-line:#9c9c9c;      /* borda tracejada bloqueada */
+  --lock-text:#7c7c7c;      /* texto bloqueado */
+  --shadow:4px 4px 0 var(--ink);
+  --f-head:'Oswald','Arial Narrow',Arial,sans-serif;
+  --f-body:Inter,system-ui,'Segoe UI',Roboto,Arial,sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 var(--f-body);-webkit-font-smoothing:antialiased}
+img{max-width:100%}
+button{font:inherit;color:inherit}
+h1,h2,h3{margin:0}
+[hidden]{display:none!important}
+::selection{background:var(--ink);color:#fff}
+.btn:focus-visible,.tb-btn:focus-visible,.sq:focus-visible,.photo-frame:focus-visible,.tab:focus-visible,.tab-add:focus-visible{outline:2px dashed currentColor;outline-offset:2px}
+
+/* [SEC:HEADER] */
+/* ---------- Cabeçalho fixo (abas + barra de ferramentas) ---------- */
+#topstack{position:sticky;top:0;z-index:60}
+
+/* [SEC:TABS] */
+/* ---------- Abas (várias fichas abertas, estilo navegador) ---------- */
+#tabbar{display:flex;align-items:flex-end;gap:6px;background:#000;padding:8px 10px 0;overflow:hidden;min-width:0}
+#tabList{display:flex;align-items:flex-end;gap:6px;flex:1 1 auto;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+#tabList::-webkit-scrollbar{display:none}
+.tab{display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:112px;max-width:220px;overflow:hidden;background:#262626;color:#bdbdbd;border:2px solid #000;border-bottom:0;padding:7px 9px;font:700 10.5px var(--f-body);letter-spacing:.8px;text-transform:uppercase;cursor:pointer}
+.tab .tname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.tab:hover{background:#333;color:#fff}
+.tab.active{background:#fff;color:var(--ink);box-shadow:inset 0 4px 0 var(--ink)}
+.tab-x{flex:0 0 auto;width:16px;height:16px;display:grid;place-items:center;border:1.5px solid currentColor;font:700 13px/1 var(--f-body);opacity:.75;cursor:pointer}
+.tab-x:hover{background:var(--ink);color:#fff;border-color:#fff;opacity:1}
+.tab-add{flex:0 0 auto;width:30px;height:30px;display:grid;place-items:center;background:transparent;color:#fff;border:2px solid #fff;font:800 18px/1 var(--f-body);cursor:pointer;padding:0;margin-bottom:0}
+.tab-add:hover{background:#fff;color:var(--ink)}
+
+/* [SEC:TOOLBAR] */
+/* ---------- Barra superior (modo + arquivos) ---------- */
+#toolbar{position:relative;z-index:1;background:var(--ink);color:#fff;padding:10px 16px 12px;border-bottom:3px solid #000}
+.tb-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 10px}
+.brand{display:flex;flex-direction:column;line-height:1.05}
+.brand .logo{font:700 22px/1 var(--f-head);letter-spacing:3px}
+.brand .sub{font:600 9.5px var(--f-body);letter-spacing:1.6px;text-transform:uppercase;color:#cfcfcf;margin-top:3px}
+.tb-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+/* [UI:ALTERNADOR-FICHA-MAPA-NO-CAB] alternador Ficha | Mapa no cabeçalho */
+.view-switch{display:inline-flex;border:2px solid #fff;background:transparent;flex:0 0 auto;margin:10px 0 0}
+.view-btn{display:inline-flex;align-items:center;justify-content:center;background:transparent;border:0;color:#fff;padding:6px 14px;font:700 10px var(--f-body);letter-spacing:1px;text-transform:uppercase;cursor:pointer;line-height:1.2;white-space:nowrap}
+.view-btn + .view-btn{border-left:2px solid #fff}
+.view-btn:hover{background:#fff;color:var(--ink)}
+.view-btn.active{background:#fff;color:var(--ink)}
+.view-btn:focus-visible{outline:2px dashed #fff;outline-offset:2px}
+.tb-actions{display:flex;align-items:center;gap:8px;flex-wrap:nowrap}
+.tb-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;background:transparent;border:2px solid #fff;color:#fff;padding:8px 12px;font:700 10.5px var(--f-body);letter-spacing:.9px;text-transform:uppercase;cursor:pointer;transition:background .12s,color .12s}
+.tb-btn svg{width:13px;height:13px;flex:0 0 auto}
+.tb-btn:hover{background:#fff;color:var(--ink)}
+.tb-btn.primary{background:#fff;color:var(--ink);border-color:#fff;padding:8px 14px;font-size:11px}
+.tb-btn.primary:hover{background:#e2e2e2;border-color:#e2e2e2}
+body.view-mode .tb-btn.primary{background:transparent;color:#fff;border-style:dashed}
+body.view-mode .tb-btn.primary:hover{background:#fff;color:var(--ink);border-style:solid}
+.tb-save{margin-left:0;flex:0 0 auto;width:40px;height:38px;padding:0}
+.tb-save svg{width:18px;height:18px}
+/* [UI:BOT-ES-S-DE-CONE-VOLTAR-SAIR] botões só de ícone: voltar/sair e modo edição/visualização */
+#btnSwitch{margin-right:auto}
+#btnSwitch,#modeToggle{flex:0 0 auto;width:40px;height:38px;padding:0}
+#btnSwitch svg,#modeToggle svg{width:18px;height:18px}
+.tb-mode #modeLabel{display:none}
+
+/* [SEC:LAYOUT] */
+/* ---------- Estrutura geral ---------- */
+.wrap{max-width:1020px;margin:0 auto;padding:18px 16px 70px}
+#viewBanner{border:2px dashed var(--ink);background:#fff;padding:10px 12px;font:600 12.5px/1.5 var(--f-body);margin:0 0 16px}
+#viewBanner b{text-transform:uppercase;letter-spacing:.5px}
+#storageWarn{border:2px solid #b3261e;background:#fff;color:#b3261e;padding:10px 12px;font:600 12.5px/1.5 var(--f-body);margin:0 0 16px}
+#storageWarn b{text-transform:uppercase;letter-spacing:.5px}
+#sheet{display:block}
+.panel{background:var(--paper);border:2px solid var(--ink);box-shadow:var(--shadow);margin-bottom:20px}
+.panel-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px;background:var(--ink);color:#fff;padding:9px 14px}
+.panel-h h2{font:700 15px var(--f-head);letter-spacing:2.5px;text-transform:uppercase}
+.panel-h .hint{font:500 10px var(--f-body);letter-spacing:1px;text-transform:uppercase;color:#c9c9c9;text-align:right}
+.panel-body{padding:16px}
+
+/* [SEC:FIELDS] */
+/* ---------- Campos ---------- */
+.lbl{display:block;font:700 10px var(--f-body);letter-spacing:1.6px;text-transform:uppercase;color:var(--muted);margin:0 0 5px}
+.field{display:block;width:100%;border:2px solid var(--ink);background:#fff;padding:8px 10px;font:500 14px var(--f-body);color:var(--ink);border-radius:0}
+.field::placeholder{color:#a9a9a9}
+.field:focus{outline:none;background:#fcfcfc;box-shadow:3px 3px 0 var(--ink)}
+[readonly]{background:#f1f1f1;color:#4d4d4d;cursor:default}
+[readonly]:focus{box-shadow:none;background:#f1f1f1}
+textarea.field{resize:none;overflow:hidden;line-height:21px}
+textarea.scrolling{overflow-y:auto}
+input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+
+/* [SEC:IDENT] */
+/* ---------- Cabeçalho / identidade ---------- */
+.head-grid{display:grid;grid-template-columns:minmax(0,1fr) 208px;gap:16px;align-items:start}
+.head-grid.no-photo{grid-template-columns:1fr}
+.name-field{font-size:22px;font-weight:800;padding:12px 14px}
+.mini-row{display:flex;gap:14px;align-items:flex-end;margin:12px 0;flex-wrap:wrap}
+.mini-box{min-width:0}
+.mini-box .field.lvl{width:88px;font:700 16px var(--f-body);text-align:center;padding:7px 6px}
+.pd-line{display:flex;align-items:center;gap:8px;border:2px solid var(--ink);background:#fff;padding:5px 8px;box-shadow:3px 3px 0 var(--ink)}
+.pd-nums{display:flex;align-items:baseline;justify-content:center;gap:5px;font-family:var(--f-head);min-width:54px}
+.pd-nums b{font-size:24px;line-height:1}
+.pd-nums span{font-size:15px;color:var(--muted);font-weight:600}
+.sq{width:26px;height:26px;border:2px solid var(--ink);background:#fff;font:800 15px/1 var(--f-body);cursor:pointer;display:grid;place-items:center;padding:0}
+.sq:hover:not(:disabled){background:var(--ink);color:#fff}
+.sq:disabled{opacity:.3;cursor:default}
+
+/* [SEC:PHOTO] */
+/* ---------- Foto ---------- */
+.photo-col{min-width:0}
+.photo-frame{position:relative;aspect-ratio:1/1;border:2px solid var(--ink);background:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.photo-frame:hover{background:#f7f7f7}
+.photo-frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.photo-ph{display:flex;flex-direction:column;align-items:center;gap:7px;text-align:center;padding:10px;color:#9a9a9a}
+.photo-ph svg{opacity:.85}
+.photo-ph b{font:700 11px var(--f-body);letter-spacing:1px;text-transform:uppercase;color:#6f6f6f}
+.photo-ph small{font:500 10px var(--f-body);color:#9a9a9a}
+.photo-del{display:block;width:100%;margin-top:8px;white-space:nowrap}
+body.view-mode .photo-frame{cursor:default;pointer-events:none}
+
+/* [SEC:BTN] */
+/* ---------- Botões ---------- */
+.btn{border:2px solid var(--ink);background:#fff;color:var(--ink);font:700 11px var(--f-body);letter-spacing:1px;text-transform:uppercase;padding:8px 12px;cursor:pointer;box-shadow:3px 3px 0 var(--ink)}
+.btn:hover{background:var(--ink);color:#fff}
+.btn:active{transform:translate(2px,2px);box-shadow:0 0 0 var(--ink)}
+.btn.tiny{padding:5px 9px;font-size:10px;box-shadow:2px 2px 0 var(--ink)}

@@ -1,0 +1,89 @@
+/* [SEC:PRINT] Impressão — ficha inteira em uma folha A4
+   Arquivo: css/print.css (dividido de css/fichas.css; ordem de carregamento importa) */
+/* [SEC:PRINT] */
+/* ---------- Impressão (botão Imprimir) — a ficha INTEIRA em UMA folha A4 ---------- */
+@media print{
+  *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+  @page{size:A4;margin:8mm}
+  body{background:#fff}
+  #topstack,#tabbar,#toolbar,#toast,#viewBanner,#storageWarn,.page2,.ops,#dmgPreview,.sheet-tabs,#paneInv,#paneNotes,#paneMap,.ib,.info-box,.modal{display:none!important}
+  button{display:none!important} /* nenhum botão vai pro papel */
+  .edit-only{display:none!important} /* dicas, lixeiras e rodapé ficam só na tela */
+  .wrap{max-width:100%;padding:0;margin:0}
+  #sheet,#sheet *{box-shadow:none!important} /* sombras sólidas não combinam com papel */
+
+  /* == MONTAGEM v7: identidade → perícias → aspectos → façanhas|extras → HP por último — 1 folha A4 == */
+  #sheet{display:block} /* minmax(0,1fr): nada expande a folha além do papel */
+  #paneFicha{display:grid!important;grid-template-columns:minmax(0,1fr);gap:3px}
+  #pIdent {grid-row:1}  /* identidade                     */
+  #pSkills{grid-row:2}  /* pirâmide (colunas alinhadas)   */
+  #pAspects{grid-row:3} /* aspectos em 2 col.             */
+  #sheet .two-col{grid-row:4;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:0} /* façanhas | extras */
+  .two-col .panel:last-child{order:-1} /* façanhas à esquerda, extras à direita */
+  #pVitals{grid-row:5}  /* hp | consequências — sempre por último */
+
+  .panel{break-inside:avoid;page-break-inside:avoid;margin:0}
+  .panel-h{padding:2px 10px}
+  .panel-h h2{font-size:11px;letter-spacing:1.5px}
+  .panel-body{padding:4px 5px}
+
+  /* Identidade: foto pequena no canto, campos mais justos */
+  #pIdent .head-grid{grid-template-columns:minmax(0,1fr) 70px;gap:6px}
+  .name-field{font-size:13.5px;padding:3px 7px}
+  .mini-box .field.lvl{font-size:14px;padding:3px 5px;width:70px}
+  .pd-nums b{font-size:15px}
+  .pd-nums span{font-size:11px}
+  .sq{width:19px;height:19px;font-size:11px}
+  .field{padding:3px 6px;font-size:11.5px}
+  textarea.field{line-height:13.5px;min-height:22px!important}
+
+  /* Perícias: colunas ALINHADAS — a etiqueta precisa de largura FIXA (o min-width:auto
+     do flex deixava EXCELENTE/RAZOÁVEL mais largas e escadeava as colunas no papel) */
+  .skill-cap{padding:2px 8px;font-size:8.5px;letter-spacing:1px;margin:0 0 2px}
+  .pyramid{gap:2px}
+  .skill-row{min-width:0}
+  .blocks{min-width:0;justify-content:flex-start}
+  .skill-box{padding:2px 3px;font-size:10.5px;max-width:none;min-width:0}
+  .lvl-tag{flex:0 0 56px;width:56px;min-width:0;overflow:hidden;padding-right:6px;margin-right:6px}
+  .lvl-tag i{font-size:7.2px;letter-spacing:.4px}
+  .lvl-tag b{font-size:16px}
+
+  /* HP & Consequências lado a lado na largura toda */
+  #pVitals .vitals-grid{grid-template-columns:250px 1fr;gap:10px}
+  .hp-line input{width:58px;font-size:16px;padding:2px}
+  .lbl{font-size:8px;letter-spacing:.8px;margin-bottom:1px}
+  .tag{min-width:62px;padding:2px 4px;font-size:8.5px}
+  .conseq{gap:5px;margin-bottom:3px}
+  .conseq textarea{font-size:11px;line-height:13px;padding:1px 5px;min-height:16px!important}
+  .c-apply{padding:1px 0;gap:4px}
+  .c-apply span{display:none}
+  .c-apply input{width:13px;height:13px}
+  .mult input{width:30px;font-size:10px;padding:3px 0}
+
+  /* Aspectos: volta pras 2 colunas — largura sobrando, cabe 3 fileiras */
+  .aspects-grid{grid-template-columns:1fr 1fr;gap:5px}
+  .aspect,.stunt{padding:3px}
+  .stunt{margin-bottom:4px}
+  .stunt .aspect-head{margin-bottom:2px}
+  .stunt .aspect-head .ib{display:none!important}
+  .stunt-cd{width:22px;height:22px;font-size:11px;border-width:1.5px}
+  .num{width:16px;height:16px;font-size:8.5px}
+  .aspect-label{font-size:10.5px}
+  .aspect-text{font-size:11.5px;line-height:13.5px;padding:1px 2px;min-height:30px!important}
+
+  /* Extras e Façanhas GORDOS no papel (pedido): 10 linhas de escrita quando vazios —
+     10×13px de linha + padding 6px + borda 4px = 140px; a folga da folha cobre a engorda;
+     se o texto passar, o field-sizing cresce */
+  .ta.tall{height:auto!important;min-height:140px!important;line-height:13px}
+
+  .aspect,.conseq,.skill-row{break-inside:avoid;page-break-inside:avoid}
+  .photo-ph{padding:4px;gap:3px}
+  .photo-ph svg{width:16px;height:16px}
+  .photo-ph b,.photo-ph small,.photo-del{display:none} /* sem foto: só o quadrinho com ícone */
+  /* TODA caixa de texto imprime com a altura do CONTEÚDO MEDIDO NO PAPEL:
+     field-sizing:content (Chrome 123+) ignora a altura inline da tela e o rows — as
+     métricas da tela (fonte maior, janela mais estreita) inchavam as caixas no papel
+     e empurravam o HP pra página 2. Fallback (navegador velho): height:auto + rows
+     do beforeprint. min-height por família segura o visual das caixas vazias. */
+  textarea{overflow:visible;field-sizing:content!important;height:auto!important;min-height:0!important;max-height:none!important}
+}

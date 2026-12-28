@@ -7,11 +7,20 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="dice/style.css?v=38">
-<link rel="stylesheet" href="css/fichas.css?v=38">
+<link rel="stylesheet" href="dice/style.css?v=39">
+<!-- [SEC:CSS] CSS dividido por área; a ordem abaixo preserva a cascata original -->
+<link rel="stylesheet" href="css/base.css?v=39">
+<link rel="stylesheet" href="css/sheet.css?v=39">
+<link rel="stylesheet" href="css/inventory.css?v=39">
+<link rel="stylesheet" href="css/overlays.css?v=39">
+<link rel="stylesheet" href="css/responsive.css?v=39">
+<link rel="stylesheet" href="css/map.css?v=39">
+<link rel="stylesheet" href="css/print.css?v=39">
+<link rel="stylesheet" href="css/gate.css?v=39">
 </head>
 <body class="gated">
 
+<!-- [SEC:GATE] -->
 <!-- ================= PORTÃO: escolha de ficha + senha / mestre ================= -->
 <div id="gate" hidden>
   <div class="gate-card">
@@ -21,15 +30,18 @@
   </div>
 </div>
 
+<!-- [SEC:HEADER] -->
 <!-- ================= ABAS + BARRA SUPERIOR ================= -->
 <div id="topstack">
 
+  <!-- [SEC:TABS] -->
   <!-- Abas: uma por ficha aberta (estilo navegador) -->
   <div id="tabbar">
     <div id="tabList" role="tablist" aria-label="Fichas abertas"></div>
     <button class="tab-add" id="btnNewTab" type="button" title="Abrir outra ficha em uma nova aba" aria-label="Nova aba">+</button>
   </div>
 
+  <!-- [SEC:TOOLBAR] -->
   <header id="toolbar">
     <div class="tb-head">
       <div class="brand">
@@ -85,10 +97,12 @@
     <button class="sheet-tab" type="button" role="tab" aria-selected="false" data-pane="dice">Dados</button>
   </nav>
 
+  <!-- [SEC:SHEET] -->
   <!-- ================= FICHA ================= -->
   <div id="sheet">
   <div class="sheet-pane" id="paneFicha">
 
+    <!-- [SEC:IDENT] -->
     <!-- ===== A. Cabeçalho e identificação ===== -->
     <section class="panel" id="pIdent">
       <div class="panel-h">
@@ -140,6 +154,7 @@
       </div>
     </section>
 
+    <!-- [SEC:ASPECTS] -->
     <!-- ===== B. Aspectos (5 espaços) ===== -->
     <section class="panel" id="pAspects">
       <div class="panel-h">
@@ -172,6 +187,7 @@
       </div>
     </section>
 
+    <!-- [SEC:SKILLS] -->
     <!-- ===== C. Perícias — grade 5×5 com escolha livre e apoio abaixo ===== -->
     <section class="panel" id="pSkills">
       <div class="panel-h">
@@ -187,6 +203,7 @@
       </div>
     </section>
 
+    <!-- [SEC:EXTRAS] -->
     <!-- ===== D. Extras e Façanhas ===== -->
     <div class="two-col">
       <section class="panel">
@@ -198,6 +215,7 @@
           <textarea id="fExtras" class="field ta tall" data-keep placeholder="Equipamento, magias, veículos, contatos, poderes — tudo que não é perícia nem façanha…"></textarea>
         </div>
       </section>
+      <!-- [SEC:STUNTS] -->
       <section class="panel">
         <div class="panel-h">
           <div class="ph-left"><span class="pnum">05</span><h2>Façanhas (Stunts)</h2></div>
@@ -210,6 +228,7 @@
       </section>
     </div>
 
+    <!-- [SEC:VITALS] -->
     <!-- ===== E. HP e Consequências ===== -->
     <section class="panel" id="pVitals">
       <div class="panel-h">
@@ -249,6 +268,7 @@
     </section>
   </div><!-- /paneFicha -->
 
+  <!-- [SEC:NOTES] -->
   <!-- ===== Anotações (folha em branco) ===== -->
   <div class="sheet-pane" id="paneNotes" hidden>
     <section class="panel page2" id="page2" aria-label="Anotações livres">
@@ -262,6 +282,7 @@
     </section>
   </div>
 
+  <!-- [SEC:INVENTORY] -->
   <!-- ===== Inventário — maleta estilo RE4 ===== -->
   <div class="sheet-pane" id="paneInv" hidden>
     <section class="panel" id="pInv">
@@ -313,6 +334,7 @@
     </section>
   </div>
 
+  <!-- [SEC:DICE] -->
   <!-- ===== Dados ===== -->
   <div class="sheet-pane" id="paneDice" hidden>
     <section class="panel" id="pDice">
@@ -350,6 +372,7 @@
     </section>
   </div>
 
+  <!-- [SEC:MAP] -->
   <!-- ===== Mapa compartilhado ===== -->
   <div class="sheet-pane" id="paneMap" hidden>
     <section class="panel" id="pMap">
@@ -404,6 +427,9 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 
+<!-- [SEC:MODALS] Popups (informação, aspecto, façanha, abrir ficha, cor das rolagens, NPCs do mapa) -->
+
+<!-- [SEC:MODAL:INFO] -->
 <!-- Popup de informação (botões i dos cabeçalhos) -->
 <div class="modal" id="infoModal" hidden role="dialog" aria-modal="true" aria-labelledby="infoModalTitle">
   <div class="modal-card">
@@ -415,6 +441,7 @@
   </div>
 </div>
 
+<!-- [SEC:MODAL:ASPECT] -->
 <!-- Popup do aspecto (botão i de cada aspecto) -->
 <div class="modal" id="aspectModal" hidden role="dialog" aria-modal="true" aria-labelledby="aspectModalTitle">
   <div class="modal-card">
@@ -429,6 +456,7 @@
   </div>
 </div>
 
+<!-- [SEC:MODAL:STUNT] -->
 <!-- Popup de edição da façanha (abre pelo nome da façanha) -->
 <div class="modal" id="stuntModal" hidden role="dialog" aria-modal="true" aria-labelledby="stuntModalTitle">
   <div class="modal-card">
@@ -457,6 +485,7 @@
   </div>
 </div>
 
+<!-- [SEC:MODAL:PICKER] -->
 <!-- Popup abrir ficha (aba nova no modo mestre) -->
 <div class="modal" id="sheetPickerModal" hidden role="dialog" aria-modal="true" aria-labelledby="sheetPickerTitle">
   <div class="modal-card">
@@ -468,6 +497,7 @@
   </div>
 </div>
 
+<!-- [SEC:MODAL:ROLLCOLOR] -->
 <!-- Popup da cor do nome nas rolagens -->
 <div class="modal" id="rollColorModal" hidden role="dialog" aria-modal="true" aria-labelledby="rollColorTitle">
   <div class="modal-card">
@@ -488,6 +518,7 @@
   </div>
 </div>
 
+<!-- [SEC:MODAL:MAPNPC] -->
 <!-- Popup de NPCs do mapa -->
 <div class="modal" id="mapNpcModal" hidden role="dialog" aria-modal="true" aria-labelledby="mapNpcTitle">
   <div class="modal-card">
@@ -515,13 +546,25 @@
   </div>
 </div>
 
-<!-- Entradas de arquivo ocultas -->
+<!-- [SEC:FILES] Entradas de arquivo ocultas -->
 <input type="file" id="fileJson" accept=".json,application/json" multiple hidden>
 <input type="file" id="fileSession" accept=".json,application/json" hidden>
 <input type="file" id="filePhoto" accept="image/*" hidden>
 
-<script src="dice/css-dice-roller.js?v=38"></script>
-<script src="js/map.js?v=38"></script>
-<script src="js/fichas.js?v=38"></script>
+<!-- [SEC:SCRIPTS] JS dividido por área (js/fichas.js virou módulos); carregar nesta ordem -->
+<script src="dice/css-dice-roller.js?v=39"></script>
+<script src="js/map.js?v=39"></script>
+<script src="js/core.js?v=39"></script>
+<script src="js/sheet.js?v=39"></script>
+<script src="js/stunts.js?v=39"></script>
+<script src="js/inventory.js?v=39"></script>
+<script src="js/view.js?v=39"></script>
+<script src="js/ui.js?v=39"></script>
+<script src="js/rolls.js?v=39"></script>
+<script src="js/data.js?v=39"></script>
+<script src="js/wire.js?v=39"></script>
+<script src="js/cloud.js?v=39"></script>
+<script src="js/gate.js?v=39"></script>
+<script src="js/init.js?v=39"></script>
 </body>
 </html>

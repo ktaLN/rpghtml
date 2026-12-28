@@ -8,6 +8,7 @@
    - Jogadores: só veem e navegam (mover/centralizar).
    - Estado salvo em /public/map como { v, at, data: JSON }.
    ===================================================================== */
+// [SEC:MAP] Mapa compartilhado — âncoras: [FN:nome] nas funções e [SEC:MAP:área] nas seções
 (function () {
   const GRID = 40;
   const POLL_MS = 2500;
@@ -64,7 +65,9 @@
   let npcSourceId = '';
   let npcModalReady = false;
 
+  // [FN:isMaster]
   function isMaster() { return !!(typeof session !== 'undefined' && session && session.master); }
+  // [FN:players]
   function players() {
     const mp = (typeof MP !== 'undefined' && MP.metaPlayers) || {};
     const pub = (typeof MP !== 'undefined' && MP.publicPlayers) || {};
@@ -75,26 +78,34 @@
       })
       .map(function (id) { return { id: id, name: String(mp[id].name || id) }; });
   }
+  // [FN:tokenColor]
   function tokenColor(id, idx) {
     const fallback = PALETTE[idx % PALETTE.length];
     try { return rollColorOf(id, fallback); } catch (e) { return fallback; }
   }
+  // [FN:contrastOf]
   function contrastOf(color) {
     try { return rollContrast(color); } catch (e) { return '#ffffff'; }
   }
+  // [FN:hexOf]
   function hexOf(v) {
     try { return rollHex(v); } catch (e) { return ''; }
   }
+  // [FN:initialOf]
   function initialOf(name) {
     const chars = Array.from(String(name || '').trim());
     return chars.length ? chars[0].toUpperCase() : '?';
   }
+  // [FN:shortName]
   function shortName(name) {
     const s = String(name || '');
     return s.length > 18 ? s.slice(0, 17) + '…' : s;
   }
+  // [FN:clamp]
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  // [FN:round1]
   function round1(v) { return Math.round(v * 10) / 10; }
+  // [FN:defaultTokenPos]
   function defaultTokenPos(i, n) {
     /* até 3 tokens por linha, centralizados perto da origem (posições iniciais) */
     const perRow = 3;
@@ -107,29 +118,37 @@
     const y = GRID / 2 + (row - (rows - 1) / 2) * GRID * 2;
     return { x: x, y: y };
   }
+  // [FN:playerTokenPos]
   function playerTokenPos(id, idx, n) {
     const t = state.tokens && state.tokens[id];
     if (t && isFinite(t.x) && isFinite(t.y)) return t;
     return defaultTokenPos(idx, n);
   }
 
+  // [SEC:MAP:COORDS]
   /* ---------------- Coordenadas ---------------- */
+  // [FN:w2s]
   function w2s(x, y) {
     return [viewW / 2 + (x - cam.x) * cam.z, viewH / 2 + (y - cam.y) * cam.z];
   }
+  // [FN:s2w]
   function s2w(sx, sy) {
     return [cam.x + (sx - viewW / 2) / cam.z, cam.y + (sy - viewH / 2) / cam.z];
   }
+  // [FN:localPt]
   function localPt(e) {
     const r = canvas.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
+  // [SEC:MAP:SERIALIZE]
   /* ---------------- Saneamento / serialização ---------------- */
+  // [FN:cleanLw]
   function cleanLw(v) {
     const n = Number(v);
     return isFinite(n) && n > 0 ? round1(clamp(n, MIN_LW, MAX_LW)) : LINE_W;
   }
+  // [FN:cleanStroke]
   function cleanStroke(s) {
     if (!s || typeof s !== 'object') return null;
     if (s.k === 'line') {
@@ -155,6 +174,7 @@
     }
     return null;
   }
+  // [FN:cleanNpc]
   function cleanNpc(n) {
     if (!n || typeof n !== 'object') return null;
     let id = typeof n.id === 'string' ? n.id.trim().slice(0, 80) : '';
@@ -167,6 +187,7 @@
     if (!isFinite(n.x) || !isFinite(n.y)) return null;
     return { id: id, name: name, text: text, color: color, x: round1(Number(n.x)), y: round1(Number(n.y)) };
   }
+  // [FN:cleanState]
   function cleanState(st) {
     const out = { tokens: {}, npcs: [], strokes: [] };
     const tk = st && st.tokens && typeof st.tokens === 'object' ? st.tokens : {};
@@ -189,6 +210,7 @@
     }
     return out;
   }
+  // [FN:parseData]
   function parseData(data) {
     if (typeof data !== 'string' || !data) return null;
     try {
@@ -197,13 +219,17 @@
       return cleanState(o);
     } catch (e) { return null; }
   }
+  // [FN:serialize]
   function serialize(st) { return JSON.stringify(cleanState(st)); }
 
+  // [SEC:MAP:DRAW]
   /* ---------------- Desenho ---------------- */
+  // [FN:requestDraw]
   function requestDraw() {
     if (drawRaf) return;
     drawRaf = requestAnimationFrame(function () { drawRaf = 0; draw(); });
   }
+  // [FN:resizeCanvas]
   function resizeCanvas() {
     if (!stage || !canvas || !visible) return;
     const r = canvas.getBoundingClientRect();
@@ -214,6 +240,7 @@
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
     draw();
   }
+  // [FN:drawGrid]
   function drawGrid() {
     const left = cam.x - (viewW / 2) / cam.z;
     const right = cam.x + (viewW / 2) / cam.z;
@@ -244,6 +271,7 @@
     if (oy >= 0 && oy <= viewH) { ctx.moveTo(0, oy); ctx.lineTo(viewW, oy); }
     ctx.stroke();
   }
+  // [FN:drawLine]
   function drawLine(ctx2, pts) {
     if (!pts || !pts.length) return;
     ctx2.lineJoin = 'round'; ctx2.lineCap = 'round';
@@ -275,6 +303,7 @@
     ctx2.lineTo(last[0], last[1]);
     ctx2.stroke();
   }
+  // [FN:drawText]
   function drawText(ctx2, text, x, y) {
     ctx2.font = '700 ' + TEXT_SIZE + 'px Inter, system-ui, "Segoe UI", Roboto, Arial, sans-serif';
     ctx2.textAlign = 'left'; ctx2.textBaseline = 'top';
@@ -284,10 +313,12 @@
     ctx2.strokeText(text, p[0], p[1]);
     ctx2.fillStyle = INK; ctx2.fillText(text, p[0], p[1]);
   }
+  // [FN:strokeBox]
   function strokeBox(s) {
     const a = w2s(s.x, s.y), b = w2s(s.x + s.w, s.y + s.h);
     return { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(b[0] - a[0]), h: Math.abs(b[1] - a[1]) };
   }
+  // [FN:rectEdgesScreen]
   function rectEdgesScreen(s) {
     const b = strokeBox(s);
     const x1 = b.x, y1 = b.y, x2 = b.x + b.w, y2 = b.y + b.h;
@@ -298,6 +329,7 @@
       [[x1, y2], [x1, y1]]  // esquerda
     ];
   }
+  // [FN:textBoxScreen]
   function textBoxScreen(s) {
     const p = w2s(s.x, s.y);
     ctx.save();
@@ -306,6 +338,7 @@
     ctx.restore();
     return { x: p[0] - 6, y: p[1] - 5, w: w + 12, h: TEXT_SIZE + 16 };
   }
+  // [FN:drawStrokes]
   function drawStrokes() {
     state.strokes.forEach(function (s) {
       ctx.strokeStyle = INK;
@@ -319,6 +352,7 @@
     });
   }
   /* trilha cinza da borracha (linha de apagamento) */
+  // [FN:drawEraseSwath]
   function drawEraseSwath() {
     if (!eraser || !eraser.pts.length) return;
     const pts = eraser.pts, R = ERASE_R - 2;
@@ -342,6 +376,7 @@
     }
     ctx.restore();
   }
+  // [FN:strokeBoundsScreen]
   function strokeBoundsScreen(s) {
     if (s.k === 'line') {
       let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
@@ -356,6 +391,7 @@
     return textBoxScreen(s);
   }
   /* realce azul de um objeto selecionado */
+  // [FN:drawSelectGlow]
   function drawSelectGlow(s) {
     ctx.save();
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -374,6 +410,7 @@
     }
     ctx.restore();
   }
+  // [FN:selectionBoundsScreen]
   function selectionBoundsScreen() {
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity, any = false;
     selection.forEach(function (idx) {
@@ -400,12 +437,14 @@
     if (!any) return null;
     return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
   }
+  // [FN:drawSelection]
   function drawSelection() {
     selection.forEach(function (idx) {
       const s = state.strokes[idx];
       if (s) { ctx.save(); drawSelectGlow(s); ctx.restore(); }
     });
   }
+  // [FN:drawSelectionTokens]
   function drawSelectionTokens() {
     selTokens.forEach(function (t) {
       const pos = tokenWorldPos(t);
@@ -421,6 +460,7 @@
       ctx.restore();
     });
   }
+  // [FN:drawSelectionBox]
   function drawSelectionBox() {
     if (!hasSelection()) return;
     const b = selectionBoundsScreen();
@@ -431,6 +471,7 @@
     ctx.strokeRect(Math.round(b.x - 8) + 0.5, Math.round(b.y - 8) + 0.5, Math.round(b.w + 16), Math.round(b.h + 16));
     ctx.restore();
   }
+  // [FN:drawLasso]
   function drawLasso() {
     if (!lassoDraft || lassoDraft.pts.length < 2) return;
     const pts = lassoDraft.pts;
@@ -447,6 +488,7 @@
     ctx.restore();
   }
   /* realce laranja do que será apagado (acumula durante o arrasto) */
+  // [FN:drawEraseHits]
   function drawEraseHits() {
     if (!eraser) return;
     ctx.save();
@@ -492,6 +534,7 @@
     });
     ctx.restore();
   }
+  // [FN:strokeRunScreen]
   function strokeRunScreen(pts, from, to) {
     if (to <= from) return;
     ctx.beginPath();
@@ -503,6 +546,7 @@
     }
     ctx.stroke();
   }
+  // [FN:drawOneToken]
   function drawOneToken(sp, color, label, name) {
     ctx.beginPath();
     ctx.arc(sp[0], sp[1], TOKEN_R, 0, Math.PI * 2);
@@ -524,6 +568,7 @@
       ctx.fillText(shortName(name), sp[0], sp[1] + TOKEN_R + 4);
     }
   }
+  // [FN:drawTokens]
   function drawTokens() {
     const list = players();
     list.forEach(function (p, i) {
@@ -538,6 +583,7 @@
       drawOneToken(sp, n.color, n.text || initialOf(n.name), n.name);
     });
   }
+  // [FN:drawDrafts]
   function drawDrafts() {
     ctx.strokeStyle = INK;
     if (draft) { ctx.lineWidth = lineW; drawLine(ctx, draft.pts); }
@@ -554,6 +600,7 @@
     }
   }
   /* régua: mede qualquer direção, por cima de tudo, sem bloqueio; 1 quadrado = 1 m */
+  // [FN:drawRuler]
   function drawRuler() {
     if (!ruler) return;
     const a = w2s(ruler.a.x, ruler.a.y), b = w2s(ruler.b.x, ruler.b.y);
@@ -590,6 +637,7 @@
     ctx.fillText(label, bx + bw / 2, by + bh / 2 + 0.5);
     ctx.restore();
   }
+  // [FN:draw]
   function draw() {
     if (!ctx || !viewW || !viewH) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -608,7 +656,9 @@
     updateSelTools();
   }
 
+  // [SEC:MAP:HIT-TEST]
   /* ---------------- Hit test ---------------- */
+  // [FN:distToSeg]
   function distToSeg(px, py, ax, ay, bx, by) {
     const dx = bx - ax, dy = by - ay;
     const len2 = dx * dx + dy * dy;
@@ -617,6 +667,7 @@
     const qx = ax + t * dx, qy = ay + t * dy;
     return Math.hypot(px - qx, py - qy);
   }
+  // [FN:hitToken]
   function hitToken(sx, sy) {
     for (let i = state.npcs.length - 1; i >= 0; i--) {
       const n = state.npcs[i];
@@ -631,10 +682,12 @@
     }
     return null;
   }
+  // [FN:orient]
   function orient(ax, ay, bx, by, cx, cy) {
     const v = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
     return v > 0 ? 1 : v < 0 ? -1 : 0;
   }
+  // [FN:segsIntersect]
   function segsIntersect(a, b, c, d) {
     const o1 = orient(a[0], a[1], b[0], b[1], c[0], c[1]);
     const o2 = orient(a[0], a[1], b[0], b[1], d[0], d[1]);
@@ -642,6 +695,7 @@
     const o4 = orient(c[0], c[1], d[0], d[1], b[0], b[1]);
     return o1 !== o2 && o3 !== o4;
   }
+  // [FN:segSegDist]
   function segSegDist(a, b, c, d) {
     if (segsIntersect(a, b, c, d)) return 0;
     return Math.min(
@@ -651,6 +705,7 @@
       distToSeg(d[0], d[1], a[0], a[1], b[0], b[1])
     );
   }
+  // [FN:segRectDist]
   function segRectDist(a, b, r) {
     const inside = function (p) { return p[0] >= r.x && p[0] <= r.x + r.w && p[1] >= r.y && p[1] <= r.y + r.h; };
     if (inside(a) || inside(b)) return 0;
@@ -660,6 +715,7 @@
     return best;
   }
   /* traço sob o ponto (para a ferramenta Selecionar): topo primeiro */
+  // [FN:hitStrokeAt]
   function hitStrokeAt(sx, sy) {
     for (let i = state.strokes.length - 1; i >= 0; i--) {
       const s = state.strokes[i];
@@ -688,6 +744,7 @@
     }
     return -1;
   }
+  // [FN:moveStrokeTo]
   function moveStrokeTo(index, orig, dx, dy) {
     const s = state.strokes[index];
     if (!s || !orig) return;
@@ -698,7 +755,9 @@
       s.y = round1(orig.y + dy);
     }
   }
+  // [SEC:MAP:SELECT]
   /* ---------------- Seleção livre (aditiva, laço e mover em conjunto) ---------------- */
+  // [FN:tokenWorldPos]
   function tokenWorldPos(t) {
     if (!t) return null;
     if (t.kind === 'pj') {
@@ -710,6 +769,7 @@
     const n = state.npcs.find(function (nn) { return nn.id === t.id; });
     return n ? { x: n.x, y: n.y } : null;
   }
+  // [FN:allTokens]
   function allTokens() {
     const out = [];
     const list = players();
@@ -720,18 +780,22 @@
     state.npcs.forEach(function (n) { out.push({ kind: 'npc', id: n.id, x: n.x, y: n.y }); });
     return out;
   }
+  // [FN:tokenExists]
   function tokenExists(t) {
     if (!t) return false;
     if (t.kind === 'pj') return players().some(function (p) { return p.id === t.id; });
     return state.npcs.some(function (n) { return n.id === t.id; });
   }
+  // [FN:hasSelection]
   function hasSelection() { return selection.length > 0 || selTokens.length > 0; }
+  // [FN:snapshotSelection]
   function snapshotSelection() {
     return {
       strokes: selection.slice(),
       tokens: selTokens.map(function (t) { return { kind: t.kind, id: t.id }; })
     };
   }
+  // [FN:applySelDrag]
   function applySelDrag(sd, dx, dy) {
     sd.indices.forEach(function (i) {
       if (sd.origs[i]) moveStrokeTo(i, sd.origs[i], dx, dy);
@@ -745,6 +809,7 @@
       }
     });
   }
+  // [FN:restoreSelDrag]
   function restoreSelDrag(sd) {
     sd.indices.forEach(function (i) {
       if (sd.origs[i] && state.strokes[i]) state.strokes[i] = JSON.parse(JSON.stringify(sd.origs[i]));
@@ -759,6 +824,7 @@
       }
     });
   }
+  // [FN:pointInPoly]
   function pointInPoly(px, py, poly) {
     let inside = false;
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -767,6 +833,7 @@
     }
     return inside;
   }
+  // [FN:segHitsPoly]
   function segHitsPoly(a, b, poly) {
     if (pointInPoly(a[0], a[1], poly) || pointInPoly(b[0], b[1], poly)) return true;
     for (let i = 0; i < poly.length; i++) {
@@ -775,6 +842,7 @@
     }
     return false;
   }
+  // [FN:strokeInLasso]
   function strokeInLasso(s, poly) {
     if (!poly || poly.length < 3) return false;
     if (s.k === 'line') {
@@ -803,6 +871,7 @@
     }
     return false;
   }
+  // [FN:tokenInLasso]
   function tokenInLasso(t, poly) {
     if (!poly || poly.length < 3) return false;
     const sp = w2s(t.x, t.y);
@@ -813,6 +882,7 @@
     }
     return false;
   }
+  // [FN:updateSelTools]
   function updateSelTools() {
     const bar = document.getElementById('mapSelTools');
     if (!bar) return;
@@ -829,6 +899,7 @@
     bar.style.left = Math.round(left) + 'px';
     bar.style.top = Math.round(top) + 'px';
   }
+  // [FN:updateSelectionUI]
   function updateSelectionUI() {
     const mb = document.getElementById('mapSelMove');
     if (mb) {
@@ -839,6 +910,7 @@
     updateSelTools();
     if (canvas && tool === 'select' && isMaster()) canvas.style.cursor = moveArmed ? 'move' : 'crosshair';
   }
+  // [FN:addToSelection]
   function addToSelection(indices, tokens) {
     const curS = {};
     selection.forEach(function (i) { curS[i] = true; });
@@ -863,6 +935,7 @@
     requestDraw();
     return true;
   }
+  // [FN:clearSelectionState]
   function clearSelectionState(resetHistory) {
     selection = [];
     selTokens = [];
@@ -874,6 +947,7 @@
     requestDraw();
   }
   /* botão Apagar tudo: limpa desenhos, NPCs e devolve os tokens ao centro */
+  // [FN:clearAllMap]
   function clearAllMap() {
     if (!isMaster()) return;
     if (!state.strokes.length && !state.npcs.length && !Object.keys(state.tokens).length) {
@@ -892,6 +966,7 @@
     try { toast('Mapa apagado.', ''); } catch (e) {}
   }
   /* marca tudo que a linha da borracha (a-b) toca, acumulando no eraser */
+  // [FN:eraseTouchSeg]
   function eraseTouchSeg(a, b) {
     if (!eraser) return;
     const R = ERASE_R;
@@ -936,6 +1011,7 @@
   }
   /* aplica a borracha: retângulo perde só os lados marcados (vira linhas);
      linha orgânica perde só os trechos marcados (vira pedaços); texto some inteiro */
+  // [FN:applyErase]
   function applyErase(hits) {
     const out = [];
     state.strokes.forEach(function (s, i) {
@@ -977,18 +1053,22 @@
     return true;
   }
 
+  // [SEC:MAP:HISTORY]
   /* ---------------- Desfazer / refazer / salvar ---------------- */
+  // [FN:updateHistoryUI]
   function updateHistoryUI() {
     const u = document.getElementById('mapUndo'), r = document.getElementById('mapRedo');
     if (u) u.disabled = !undoStack.length && !hasSelection();
     if (r) r.disabled = !redoStack.length;
   }
+  // [FN:pushUndo]
   function pushUndo(snap) {
     undoStack.push(snap);
     if (undoStack.length > 25) undoStack.shift();
     redoStack.length = 0;
     updateHistoryUI();
   }
+  // [FN:undoMap]
   function undoMap() {
     if (!isMaster()) return;
     /* com seleção ativa, Desfazer remove a última seleção (passo a passo) */
@@ -1011,6 +1091,7 @@
     draw(); updateSelectionUI();
     saveMap();
   }
+  // [FN:redoMap]
   function redoMap() {
     if (!isMaster() || !redoStack.length) return;
     const next = redoStack.pop();
@@ -1021,6 +1102,7 @@
     draw(); updateSelectionUI();
     saveMap();
   }
+  // [FN:queueSave]
   function queueSave(payload) {
     if (saving) { pendingPayload = payload; return; }
     saving = true;
@@ -1032,6 +1114,7 @@
       if (pendingPayload) { const p = pendingPayload; pendingPayload = null; queueSave(p); }
     });
   }
+  // [FN:saveMap]
   function saveMap() {
     const canSave = isMaster() || !!(typeof session !== 'undefined' && session && session.id);
     if (!canSave) return;
@@ -1044,10 +1127,12 @@
     stateAt = at;
     queueSave({ v: 1, at: at, data: data });
   }
+  // [FN:fitsLimit]
   function fitsLimit(candidate) {
     const data = serialize(candidate);
     return data.length <= MAX_CHARS && candidate.strokes.length <= MAX_STROKES && candidate.npcs.length <= MAX_NPCS;
   }
+  // [FN:addStroke]
   function addStroke(stroke) {
     const candidate = { tokens: state.tokens, npcs: state.npcs, strokes: state.strokes.concat([stroke]) };
     if (!fitsLimit(candidate)) {
@@ -1061,7 +1146,9 @@
     return true;
   }
 
+  // [SEC:MAP:SYNC]
   /* ---------------- Sincronização ---------------- */
+  // [FN:applyRemoteColors]
   function applyRemoteColors(src) {
     if (!src || typeof src !== 'object') return false;
     const map = {};
@@ -1081,6 +1168,7 @@
     }
     return false;
   }
+  // [FN:pollMap]
   async function pollMap(force) {
     if (polling || !visible) return;
     polling = true;
@@ -1115,22 +1203,27 @@
     polling = false;
     if (changed) requestDraw();
   }
+  // [FN:startPoll]
   function startPoll() {
     stopPoll();
     pollTimer = setInterval(function () {
       if (document.visibilityState !== 'hidden' && visible) pollMap(false);
     }, POLL_MS);
   }
+  // [FN:stopPoll]
   function stopPoll() {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   }
 
+  // [SEC:MAP:TOOLS]
   /* ---------------- Ferramentas / UI ---------------- */
+  // [FN:canUseTool]
   function canUseTool(t) {
     if (t === 'move' || t === 'ruler') return true;
     if (!isMaster()) return false;
     return ['draw', 'line', 'rect', 'text', 'erase', 'select'].indexOf(t) >= 0;
   }
+  // [FN:updateToolUI]
   function updateToolUI() {
     const m = isMaster();
     const bar = document.getElementById('mapBar');
@@ -1156,6 +1249,7 @@
     }
     updateSelTools();
   }
+  // [FN:setTool]
   function setTool(t) {
     if (!canUseTool(t)) return;
     tool = t;
@@ -1164,17 +1258,20 @@
     updateToolUI();
     requestDraw();
   }
+  // [FN:setLineWidth]
   function setLineWidth(w) {
     if (!isMaster()) return;
     const n = cleanLw(w);
     lineW = n;
     updateToolUI();
   }
+  // [FN:centerMap]
   function centerMap() {
     cam.x = 0; cam.y = 0;
     requestDraw();
   }
   /* baixa um JSON com tudo o que está desenhado no mapa */
+  // [FN:saveScene]
   function saveScene() {
     if (!isMaster()) return;
     try {
@@ -1211,6 +1308,7 @@
     }
   }
   /* reabre no mapa uma cena salva em JSON (substitui o mapa atual; dá para desfazer) */
+  // [FN:importSceneText]
   function importSceneText(txt) {
     if (!isMaster()) return;
     let o;
@@ -1252,6 +1350,7 @@
     saveMap();
     try { toast('Cena importada.', ''); } catch (e) {}
   }
+  // [FN:readSceneFile]
   function readSceneFile(file) {
     if (!file) return;
     if (typeof file.text === 'function') {
@@ -1266,12 +1365,16 @@
     }
   }
 
+  // [SEC:MAP:NPCS]
   /* ---------------- NPCs ---------------- */
+  // [FN:npcModalOpen]
   function npcModalOpen() {
     const m = document.getElementById('mapNpcModal');
     return !!(m && !m.hidden);
   }
+  // [FN:npcColorInput]
   function npcColorInput() { return document.getElementById('mapNpcColor'); }
+  // [FN:updateNpcPreview]
   function updateNpcPreview() {
     const chip = document.getElementById('mapNpcPreview');
     if (!chip) return;
@@ -1285,6 +1388,7 @@
     chip.style.color = contrastOf(color);
     chip.style.fontSize = label.length <= 2 ? '16px' : label.length === 3 ? '12px' : label.length === 4 ? '10px' : '8.5px';
   }
+  // [FN:paintNpcColor]
   function paintNpcColor(color) {
     const col = hexOf(color) || NPC_PRESETS[0];
     const inp = npcColorInput();
@@ -1295,6 +1399,7 @@
     });
     updateNpcPreview();
   }
+  // [FN:findFreeSpot]
   function findFreeSpot() {
     const occ = [];
     const list = players();
@@ -1320,6 +1425,7 @@
     }
     return { x: GRID / 2, y: GRID / 2 };
   }
+  // [FN:renderNpcExisting]
   function renderNpcExisting() {
     const sel = document.getElementById('mapNpcExisting');
     if (!sel) return;
@@ -1343,6 +1449,7 @@
     sel.disabled = !list.length;
     if (list.some(function (e) { return e[0] === cur; })) sel.value = cur; else sel.value = '';
   }
+  // [FN:renderNpcList]
   function renderNpcList() {
     const box = document.getElementById('mapNpcList');
     if (!box) return;
@@ -1365,6 +1472,7 @@
       box.appendChild(row);
     });
   }
+  // [FN:resetNpcForm]
   function resetNpcForm() {
     npcEditId = null;
     npcSourceId = '';
@@ -1377,6 +1485,7 @@
     const btn = document.getElementById('mapNpcSave'); if (btn) btn.textContent = 'Adicionar ao mapa';
     const cancel = document.getElementById('mapNpcCancelEdit'); if (cancel) cancel.hidden = true;
   }
+  // [FN:editNpc]
   function editNpc(id) {
     const n = state.npcs.find(function (x) { return x.id === id; });
     if (!n) return;
@@ -1391,6 +1500,7 @@
     const modal = document.getElementById('mapNpcModal');
     if (modal) modal.scrollTop = 0;
   }
+  // [FN:removeNpc]
   function removeNpc(id) {
     if (!isMaster()) return;
     const idx = state.npcs.findIndex(function (x) { return x.id === id; });
@@ -1401,6 +1511,7 @@
     renderNpcList(); renderNpcExisting();
     draw(); saveMap();
   }
+  // [FN:saveNpcFromForm]
   function saveNpcFromForm() {
     if (!isMaster()) return;
     const nameEl = document.getElementById('mapNpcName'), textEl = document.getElementById('mapNpcText'), colEl = npcColorInput();
@@ -1444,6 +1555,7 @@
     renderNpcExisting(); renderNpcList(); resetNpcForm();
     draw(); saveMap();
   }
+  // [FN:openNpcModal]
   function openNpcModal() {
     if (!isMaster()) return;
     const modal = document.getElementById('mapNpcModal');
@@ -1452,6 +1564,7 @@
     renderNpcExisting(); resetNpcForm(); renderNpcList();
     openModal(modal);
   }
+  // [FN:initNpcModal]
   function initNpcModal() {
     if (npcModalReady) return;
     const modal = document.getElementById('mapNpcModal');
@@ -1503,7 +1616,9 @@
     });
   }
 
+  // [SEC:MAP:GESTURES]
   /* ---------------- Gestos ---------------- */
+  // [FN:cancelGesture]
   function cancelGesture() {
     if (gesture === 'selmove' && selDrag) {
       restoreSelDrag(selDrag);
@@ -1525,6 +1640,7 @@
     tapStart = null; tapMoved = false; eraser = null;
     gesture = null;
   }
+  // [FN:startPinch]
   function startPinch() {
     const pts = Array.from(pointers.values());
     if (pts.length < 2) return;
@@ -1534,6 +1650,7 @@
     pinchStart = { dist: dist, z: cam.z, world: s2w(mid.x, mid.y) };
     gesture = 'pinch';
   }
+  // [FN:updatePinch]
   function updatePinch() {
     const pts = Array.from(pointers.values());
     if (pts.length < 2 || !pinchStart) return;
@@ -1546,6 +1663,7 @@
     cam.y = pinchStart.world[1] - (mid.y - viewH / 2) / z;
     requestDraw();
   }
+  // [FN:onDown]
   function onDown(e) {
     if (!visible || !canvas) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -1668,6 +1786,7 @@
       tapMoved = false;
     }
   }
+  // [FN:onMove]
   function onMove(e) {
     if (!pointers.has(e.pointerId)) return;
     const p = localPt(e);
@@ -1760,6 +1879,7 @@
       requestDraw();
     }
   }
+  // [FN:onUp]
   function onUp(e) {
     if (!pointers.has(e.pointerId)) return;
     const p = localPt(e);
@@ -1916,6 +2036,7 @@
     }
     gesture = null;
   }
+  // [FN:onCancel]
   function onCancel(e) {
     if (!pointers.has(e.pointerId)) return;
     try { canvas.releasePointerCapture(e.pointerId); } catch (err) {}
@@ -1924,6 +2045,7 @@
   }
 
   /* no celular o canvas ocupa quase toda a tela, com uma margem pequena embaixo */
+  // [FN:fitStage]
   function fitStage() {
     if (!stage) return;
     const H0 = 300;
@@ -1939,6 +2061,7 @@
     stage.style.height = h + 'px';
   }
   /* ---------------- Inicialização ---------------- */
+  // [FN:init]
   function init() {
     if (initialized) return;
     stage = document.getElementById('mapStage');
@@ -2012,6 +2135,7 @@
     }
     updateHistoryUI();
   }
+  // [FN:enter]
   function enter() {
     if (!initialized) init();
     if (!initialized) return;
@@ -2021,6 +2145,7 @@
     requestAnimationFrame(function () { fitStage(); resizeCanvas(); pollMap(true); });
     startPoll();
   }
+  // [FN:leave]
   function leave() {
     visible = false;
     document.body.classList.remove('map-open');
@@ -2031,6 +2156,7 @@
     updateHistoryUI();
     updateSelTools();
   }
+  // [FN:refresh]
   function refresh() {
     if (!visible) return;
     requestAnimationFrame(function () { resizeCanvas(); pollMap(true); });
