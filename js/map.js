@@ -20,7 +20,7 @@
   const LINE_W = 3;
   const MIN_LW = 1, MAX_LW = 12;
   const TEXT_SIZE = 14;
-  const MIN_Z = 0.25, MAX_Z = 3;
+  const MIN_Z = 0.1, MAX_Z = 3;
   const PALETTE = ['#37474f', '#c62828', '#6a1b9a', '#1565c0', '#00838f', '#2e7d32', '#ef6c00', '#ad1457', '#f9a825', '#5d4037'];
   const NPC_PRESETS = ['#c62828', '#ef6c00', '#f9a825', '#2e7d32', '#00838f', '#1565c0', '#6a1b9a', '#ad1457', '#5d4037', '#111111', '#37474f', '#90caf9', '#a5d6a7', '#ffab91'];
 
@@ -165,6 +165,13 @@
       if (![s.x, s.y, s.w, s.h].every(function (v) { return isFinite(v); })) return null;
       if (Math.abs(s.w) < 1 || Math.abs(s.h) < 1) return null;
       return { k: 'rect', c: INK, lw: cleanLw(s.lw), x: round1(Number(s.x)), y: round1(Number(s.y)), w: round1(Number(s.w)), h: round1(Number(s.h)) };
+    }
+    if (s.k === 'fog') {
+      if (![s.x, s.y, s.w, s.h].every(function (v) { return isFinite(v); })) return null;
+      if (Math.abs(s.w) < 1 || Math.abs(s.h) < 1) return null;
+      const fx = Math.min(Number(s.x), Number(s.x) + Number(s.w));
+      const fy = Math.min(Number(s.y), Number(s.y) + Number(s.h));
+      return { k: 'fog', x: round1(fx), y: round1(fy), w: round1(Math.abs(Number(s.w))), h: round1(Math.abs(Number(s.h))) };
     }
     if (s.k === 'text') {
       if (typeof s.text !== 'string' || !s.text.trim() || !isFinite(s.x) || !isFinite(s.y)) return null;
@@ -341,6 +348,7 @@
   // [FN:drawStrokes]
   function drawStrokes() {
     state.strokes.forEach(function (s) {
+      if (s.k === 'fog') return;
       ctx.strokeStyle = INK;
       ctx.lineWidth = s.lw || LINE_W;
       if (s.k === 'line') { drawLine(ctx, s.pts); }
@@ -387,7 +395,7 @@
       });
       return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
     }
-    if (s.k === 'rect') return strokeBox(s);
+    if (s.k === 'rect' || s.k === 'fog') return strokeBox(s);
     return textBoxScreen(s);
   }
   /* realce azul de um objeto selecionado */
@@ -403,7 +411,7 @@
     } else {
       ctx.lineWidth = (s.lw || LINE_W) + 11;
       if (s.k === 'line') drawLine(ctx, s.pts);
-      else if (s.k === 'rect') {
+      else if (s.k === 'rect' || s.k === 'fog') {
         const b = strokeBox(s);
         ctx.strokeRect(b.x, b.y, b.w, b.h);
       }
@@ -593,10 +601,20 @@
     }
     if (rectDraft) {
       const b = strokeBox(rectDraft);
-      ctx.lineWidth = lineW; ctx.lineJoin = 'miter';
-      ctx.strokeRect(b.x, b.y, b.w, b.h);
-      ctx.fillStyle = 'rgba(16,16,16,.08)';
-      ctx.fillRect(b.x, b.y, b.w, b.h);
+      if (rectDraft.k === 'fog') {
+        ctx.save();
+        ctx.fillStyle = 'rgba(110,110,110,.20)';
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = '#616161'; ctx.lineWidth = 1.6;
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+        ctx.restore();
+      } else {
+        ctx.lineWidth = lineW; ctx.lineJoin = 'miter';
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+        ctx.fillStyle = 'rgba(16,16,16,.08)';
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+      }
     }
   }
   /* régua: mede qualquer direção, por cima de tudo, sem bloqueio; 1 quadrado = 1 m */
@@ -637,6 +655,40 @@
     ctx.fillText(label, bx + bw / 2, by + bh / 2 + 0.5);
     ctx.restore();
   }
+  // [FN:drawFog]
+  function drawFog() {
+    const master = isMaster();
+    state.strokes.forEach(function (s) {
+      if (s.k !== 'fog') return;
+      const b = strokeBox(s);
+      if (b.w <= 0 || b.h <= 0) return;
+      if (master) {
+        /* mestre: translúcido com hachura e borda tracejada (vê o que tem embaixo) */
+        ctx.save();
+        ctx.fillStyle = 'rgba(232,232,232,.82)';
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.beginPath(); ctx.rect(b.x, b.y, b.w, b.h); ctx.clip();
+        ctx.strokeStyle = 'rgba(16,16,16,.10)'; ctx.lineWidth = 1;
+        for (let d = -b.h; d < b.w + b.h; d += 12) {
+          ctx.beginPath(); ctx.moveTo(b.x + d, b.y); ctx.lineTo(b.x + d + b.h, b.y + b.h); ctx.stroke();
+        }
+        ctx.restore();
+        ctx.save();
+        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = '#616161'; ctx.lineWidth = 1.6;
+        ctx.strokeRect(Math.round(b.x) + 0.5, Math.round(b.y) + 0.5, Math.round(b.w), Math.round(b.h));
+        ctx.restore();
+      } else {
+        /* players: opaco — esconde desenhos e tokens daquela área */
+        ctx.save();
+        ctx.fillStyle = '#e9e9e9';
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.strokeStyle = '#c9c9c9'; ctx.lineWidth = 1.5;
+        ctx.strokeRect(Math.round(b.x) + 0.5, Math.round(b.y) + 0.5, Math.round(b.w), Math.round(b.h));
+        ctx.restore();
+      }
+    });
+  }
   // [FN:draw]
   function draw() {
     if (!ctx || !viewW || !viewH) return;
@@ -645,8 +697,9 @@
     ctx.fillRect(0, 0, viewW, viewH);
     ctx.save(); drawGrid(); ctx.restore();
     ctx.save(); drawStrokes(); ctx.restore();
-    if (selection.length) { ctx.save(); drawSelection(); ctx.restore(); }
     ctx.save(); drawTokens(); ctx.restore();
+    ctx.save(); drawFog(); ctx.restore();
+    if (selection.length) { ctx.save(); drawSelection(); ctx.restore(); }
     if (selTokens.length) { ctx.save(); drawSelectionTokens(); ctx.restore(); }
     if (hasSelection()) { ctx.save(); drawSelectionBox(); ctx.restore(); }
     if (eraser) { ctx.save(); drawEraseSwath(); drawEraseHits(); ctx.restore(); }
@@ -739,6 +792,9 @@
         }
       } else if (s.k === 'text') {
         const b = textBoxScreen(s);
+        if (sx >= b.x - 4 && sx <= b.x + b.w + 4 && sy >= b.y - 4 && sy <= b.y + b.h + 4) return i;
+      } else if (s.k === 'fog') {
+        const b = strokeBox(s);
         if (sx >= b.x - 4 && sx <= b.x + b.w + 4 && sy >= b.y - 4 && sy <= b.y + b.h + 4) return i;
       }
     }
@@ -869,6 +925,13 @@
       for (let i = 0; i < 4; i++) if (segHitsPoly(corners[i], corners[(i + 1) % 4], poly)) return true;
       return pointInPoly(poly[0][0], poly[0][1], corners);
     }
+    if (s.k === 'fog') {
+      const b = strokeBox(s);
+      if (pointInPoly(b.x + b.w / 2, b.y + b.h / 2, poly)) return true;
+      const corners = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]];
+      for (let i = 0; i < 4; i++) if (segHitsPoly(corners[i], corners[(i + 1) % 4], poly)) return true;
+      return pointInPoly(poly[0][0], poly[0][1], corners);
+    }
     return false;
   }
   // [FN:tokenInLasso]
@@ -954,7 +1017,7 @@
       try { toast('O mapa já está vazio.', ''); } catch (e) {}
       return;
     }
-    if (!window.confirm('Apagar tudo do mapa? Desenhos, textos e NPCs somem e os tokens voltam ao centro.')) return;
+    if (!window.confirm('Apagar tudo do mapa? Desenhos, textos, áreas escondidas e NPCs somem e os tokens voltam ao centro.')) return;
     pushUndo(serialize(state));
     state = { tokens: {}, npcs: [], strokes: [] };
     selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
@@ -1006,6 +1069,9 @@
       } else if (s.k === 'text') {
         if (h === true) continue;
         if (segRectDist(a, b, textBoxScreen(s)) <= R) eraser.hits[i] = true;
+      } else if (s.k === 'fog') {
+        if (h === true) continue;
+        if (segRectDist(a, b, strokeBox(s)) <= R) eraser.hits[i] = true;
       }
     }
   }
@@ -1017,7 +1083,7 @@
     state.strokes.forEach(function (s, i) {
       const h = hits[i];
       if (!h) { out.push(s); return; }
-      if (s.k === 'text') return;
+      if (s.k === 'text' || s.k === 'fog') return;
       const lw = s.lw || LINE_W;
       if (s.k === 'rect') {
         const e = h.edges || [];
@@ -1221,7 +1287,7 @@
   function canUseTool(t) {
     if (t === 'move' || t === 'ruler') return true;
     if (!isMaster()) return false;
-    return ['draw', 'line', 'rect', 'text', 'erase', 'select'].indexOf(t) >= 0;
+    return ['draw', 'line', 'rect', 'text', 'erase', 'select', 'fog'].indexOf(t) >= 0;
   }
   // [FN:updateToolUI]
   function updateToolUI() {
@@ -1765,9 +1831,9 @@
       requestDraw();
       return;
     }
-    if (activeTool === 'rect') {
+    if (activeTool === 'rect' || activeTool === 'fog') {
       const w = s2w(p.x, p.y);
-      rectDraft = { x: w[0], y: w[1], w: 0, h: 0 };
+      rectDraft = { x: w[0], y: w[1], w: 0, h: 0, k: activeTool };
       gesture = 'rect';
       requestDraw();
       return;
@@ -2004,13 +2070,15 @@
     }
     if (gesture === 'rect' && rectDraft) {
       const a = rectDraft.x, b = rectDraft.y;
+      const kind = rectDraft.k === 'fog' ? 'fog' : 'rect';
       let w = rectDraft.w, h = rectDraft.h;
       rectDraft = null; gesture = null;
       const x = w < 0 ? a + w : a, y = h < 0 ? b + h : b;
       w = Math.abs(w); h = Math.abs(h);
       if (w * cam.z >= 5 || h * cam.z >= 5) {
         draw();
-        addStroke({ k: 'rect', c: INK, lw: lineW, x: round1(x), y: round1(y), w: round1(w), h: round1(h) });
+        if (kind === 'fog') addStroke({ k: 'fog', x: round1(x), y: round1(y), w: round1(w), h: round1(h) });
+        else addStroke({ k: 'rect', c: INK, lw: lineW, x: round1(x), y: round1(y), w: round1(w), h: round1(h) });
       } else {
         draw();
       }
@@ -2044,6 +2112,64 @@
     if (pointers.size === 0) { cancelGesture(); updateToolUI(); requestDraw(); }
   }
 
+  // [FN:zoomAtCenter]
+  function zoomAtCenter(factor) {
+    const z = clamp(cam.z * factor, MIN_Z, MAX_Z);
+    if (z === cam.z) return;
+    cam.z = z;
+    requestDraw();
+  }
+  // [FN:deleteSelectedStrokes]
+  function deleteSelectedStrokes() {
+    if (!isMaster() || !selection.length) return false;
+    const snap = serialize(state);
+    const drop = {};
+    selection.forEach(function (i) { drop[i] = true; });
+    const out = state.strokes.filter(function (s, i) { return !drop[i]; });
+    if (out.length === state.strokes.length) return false;
+    state.strokes = out;
+    selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    pushUndo(snap);
+    draw(); updateSelectionUI();
+    saveMap();
+    return true;
+  }
+  // [FN:onKeyDown]
+  function onKeyDown(e) {
+    if (!visible) return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    if (document.querySelector('.modal:not([hidden])')) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod) {
+      if (e.altKey) return;
+      const k = String(e.key || '').toLowerCase();
+      if (k === 'z') { e.preventDefault(); if (e.shiftKey) redoMap(); else undoMap(); return; }
+      if (k === 'y') { e.preventDefault(); redoMap(); return; }
+      if (k === 's') { e.preventDefault(); saveMap(); try { toast('Mapa salvo.', ''); } catch (err) {} return; }
+      return;
+    }
+    if (e.altKey) return;
+    if (e.key === 'Escape') {
+      if (hasSelection()) { clearSelectionState(true); e.preventDefault(); return; }
+      if (gesture || lassoDraft || draft || lineDraft || rectDraft || ruler) { cancelGesture(); updateToolUI(); requestDraw(); e.preventDefault(); }
+      return;
+    }
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (deleteSelectedStrokes()) e.preventDefault();
+      return;
+    }
+    if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomAtCenter(1.25); return; }
+    if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomAtCenter(0.8); return; }
+    if (e.key === '0') { e.preventDefault(); zoomAtCenter(1 / cam.z); return; }
+    const tools = { v: 'select', h: 'move', p: 'draw', l: 'line', r: 'rect', t: 'text', e: 'erase', i: 'ruler', o: 'fog' };
+    const toolKey = tools[String(e.key || '').toLowerCase()];
+    if (toolKey) {
+      if (canUseTool(toolKey)) { setTool(toolKey); e.preventDefault(); }
+      return;
+    }
+  }
+
   /* no celular o canvas ocupa quase toda a tela, com uma margem pequena embaixo */
   // [FN:fitStage]
   function fitStage() {
@@ -2074,6 +2200,7 @@
     canvas.addEventListener('pointerup', onUp);
     canvas.addEventListener('pointercancel', onCancel);
     canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    document.addEventListener('keydown', onKeyDown);
     canvas.addEventListener('wheel', function (e) {
       if (!visible) return;
       e.preventDefault();

@@ -155,9 +155,23 @@ function wireRollColor() {
     saveBtn.disabled = false;
   });
 }
+// [FN:wireShortcuts]
+function wireShortcuts() {
+  document.addEventListener('keydown', (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod || e.altKey) return;
+    const k = String(e.key || '').toLowerCase();
+    if (k !== 's') return;
+    e.preventDefault();
+    if (typeof roomView !== 'undefined' && roomView === 'map') return; // o mapa salva pelo próprio map.js
+    if (!session) return;
+    try { persistNow(); toast('Ficha salva.', ''); } catch (err) {}
+  });
+}
 // [FN:init]
 function init() {
   try { Mapa.init(); } catch (e) { console.error(e); }
+  wireShortcuts();
   buildSkills();
   wire();
   wireTabs();

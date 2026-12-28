@@ -4,3 +4,4 @@
 - 2026-12-26: Cabeçalho com voltar em ícone, modo edição/visualização em ícone, Ficha/Mapa compacto e anotações em tela cheia.
 - 2026-12-27: Façanhas em quadros separados com popup de edição e contador de recarga; seleção livre no mapa move desenhos e tokens; chat dos dados expira rolagens com mais de 15 min.
 - 2026-12-28: Código dividido em CSS/JS por área, âncoras `[SEC]`/`[FN]`/`[WIRE]`/`[UI]` e `init.md` para edições mais rápidas.
+- 2026-12-28: Mapa com zoom out até 10%, ferramenta Esconder dos players (fog) e atalhos de teclado (ferramentas, desfazer/refazer, salvar, zoom, Esc/Delete).
