@@ -35,11 +35,16 @@
   let polling = false;
   /* câmera sincronizada (/public/mapView): o mestre publica a câmera; players seguem */
   const VIEW_PATH = '/public/mapView';
-  const VIEW_POLL_MS = 500;
+  const VIEW_POLL_MS = 350; // fallback se o streaming (EventSource) falhar
+  const VIEW_PUB_MS = 50;   // intervalo mínimo entre publicações da câmera do mestre
   let followMode = false;
   let viewInit = false;
-  let viewPollTimer = null, viewPolling = false;
+  let viewPolling = false;
   let viewPubTimer = null, viewSig = '';
+  let viewES = null, viewFallbackTimer = null;
+  let viewInflight = 0, viewNeedFinal = false, viewLastAt = 0;
+  let camTarget = null; // alvo suave da câmera do player quando segue o mestre
+  let followRaf = 0, followLastT = 0;
   let tool = 'move';
   let lineW = LINE_W;
   let eraser = null; // { pts:[{x,y}], hits:{strokeIdx: true|{seg[]}|{edges[]}} }
@@ -624,6 +629,14 @@
         ctx.strokeStyle = '#616161'; ctx.lineWidth = 1.6;
         ctx.strokeRect(b.x, b.y, b.w, b.h);
         ctx.restore();
+      } else if (rectDraft.k === 'unfog') {
+        ctx.save();
+        ctx.fillStyle = 'rgba(255,255,255,.45)';
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = '#1565c0'; ctx.lineWidth = 1.8;
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+        ctx.restore();
       } else {
         ctx.lineWidth = lineW; ctx.lineJoin = 'miter';
         ctx.strokeRect(b.x, b.y, b.w, b.h);
@@ -1032,22 +1045,38 @@
     updateSelectionUI();
     requestDraw();
   }
-  /* botão Apagar áreas escondidas: remove só os fog, mantendo desenhos, NPCs e tokens */
-  // [FN:clearFog]
-  function clearFog() {
-    if (!isMaster()) return;
-    const has = state.strokes.some(function (s) { return s.k === 'fog'; });
-    if (!has) {
-      try { toast('Não há áreas escondidas.', ''); } catch (e) {}
+  /* ferramenta Desfog: recorta (revela) o fog dentro do retângulo desenhado */
+  // [FN:applyUnfog]
+  function applyUnfog(cut) {
+    if (!isMaster() || !cut) return;
+    const cx1 = cut.x, cy1 = cut.y, cx2 = cut.x + cut.w, cy2 = cut.y + cut.h;
+    const out = [];
+    let changed = false;
+    state.strokes.forEach(function (s) {
+      if (s.k !== 'fog') { out.push(s); return; }
+      const x1 = s.x, y1 = s.y, x2 = s.x + s.w, y2 = s.y + s.h;
+      const ix1 = Math.max(x1, cx1), iy1 = Math.max(y1, cy1);
+      const ix2 = Math.min(x2, cx2), iy2 = Math.min(y2, cy2);
+      if (ix2 - ix1 < 0.5 || iy2 - iy1 < 0.5) { out.push(s); return; }
+      changed = true;
+      if (ix1 - x1 >= 1) out.push({ k: 'fog', x: round1(x1), y: round1(y1), w: round1(ix1 - x1), h: round1(y2 - y1) });
+      if (x2 - ix2 >= 1) out.push({ k: 'fog', x: round1(ix2), y: round1(y1), w: round1(x2 - ix2), h: round1(y2 - y1) });
+      if (iy1 - y1 >= 1) out.push({ k: 'fog', x: round1(ix1), y: round1(y1), w: round1(ix2 - ix1), h: round1(iy1 - y1) });
+      if (y2 - iy2 >= 1) out.push({ k: 'fog', x: round1(ix1), y: round1(iy2), w: round1(ix2 - ix1), h: round1(y2 - iy2) });
+    });
+    if (!changed) {
+      try { toast('Nenhuma área escondida aí.', ''); } catch (e) {}
+      return;
+    }
+    if (out.length > MAX_STROKES) {
+      try { toast('Limite do mapa atingido — apague alguns traços.', 'warn'); } catch (e) {}
       return;
     }
     pushUndo(serialize(state));
-    state.strokes = state.strokes.filter(function (s) { return s.k !== 'fog'; });
-    selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
-    updateSelectionUI();
-    draw();
+    state.strokes = out;
+    selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    draw(); updateSelectionUI();
     saveMap();
-    try { toast('Áreas escondidas apagadas.', ''); } catch (e) {}
   }
   /* botão Apagar tudo: limpa desenhos, NPCs e devolve os tokens ao centro */
   // [FN:clearAllMap]
@@ -1325,9 +1354,42 @@
     if (!v || !isFinite(v.x) || !isFinite(v.y) || !isFinite(v.z)) return false;
     const nx = Number(v.x), ny = Number(v.y), nz = clamp(Number(v.z), MIN_Z, MAX_Z);
     if (!isFinite(nx) || !isFinite(ny)) return false;
-    if (Math.abs(cam.x - nx) < 0.01 && Math.abs(cam.y - ny) < 0.01 && Math.abs(cam.z - nz) < 0.0005) return false;
-    cam.x = nx; cam.y = ny; cam.z = nz;
+    if (isMaster()) {
+      if (Math.abs(cam.x - nx) < 0.01 && Math.abs(cam.y - ny) < 0.01 && Math.abs(cam.z - nz) < 0.0005) return false;
+      cam.x = nx; cam.y = ny; cam.z = nz;
+      return true;
+    }
+    camTarget = { x: nx, y: ny, z: nz };
+    startFollowAnim();
     return true;
+  }
+  // [FN:startFollowAnim]
+  function startFollowAnim() {
+    if (followRaf) return;
+    followLastT = 0;
+    followRaf = requestAnimationFrame(followStep);
+  }
+  // [FN:stopFollowAnim]
+  function stopFollowAnim() {
+    if (followRaf) { cancelAnimationFrame(followRaf); followRaf = 0; }
+    followLastT = 0;
+  }
+  // [FN:followStep]
+  function followStep(ts) {
+    followRaf = 0;
+    if (!camTarget || isMaster() || !followMode) { stopFollowAnim(); return; }
+    const t = ts || performance.now();
+    const dt = followLastT ? Math.min(0.05, Math.max(0.001, (t - followLastT) / 1000)) : 0.016;
+    followLastT = t;
+    const k = 1 - Math.exp(-dt * 28);
+    cam.x += (camTarget.x - cam.x) * k;
+    cam.y += (camTarget.y - cam.y) * k;
+    cam.z += (camTarget.z - cam.z) * k;
+    const done = Math.abs(camTarget.x - cam.x) < 0.12 && Math.abs(camTarget.y - cam.y) < 0.12 && Math.abs(camTarget.z - cam.z) < 0.0012;
+    if (done) { cam.x = camTarget.x; cam.y = camTarget.y; cam.z = camTarget.z; }
+    requestDraw();
+    if (!done) followRaf = requestAnimationFrame(followStep);
+    else followLastT = 0;
   }
   // [FN:viewPayload]
   function viewPayload() {
@@ -1339,6 +1401,21 @@
       at: Date.now()
     };
   }
+  // [FN:sendViewPayload]
+  function sendViewPayload(payload) {
+    viewInflight++;
+    dbPut(VIEW_PATH, payload).catch(function () {}).then(function () {
+      viewInflight = Math.max(0, viewInflight - 1);
+      /* quando os envios concorrentes terminam, manda o estado final atual uma vez
+         para garantir que o servidor não fique com uma pose antiga fora de ordem */
+      if (viewInflight === 0 && viewNeedFinal && isMaster() && initialized) {
+        viewNeedFinal = false;
+        const p = followMode ? viewPayload() : { follow: false, at: Date.now() };
+        viewInflight++;
+        dbPut(VIEW_PATH, p).catch(function () {}).then(function () { viewInflight = Math.max(0, viewInflight - 1); });
+      }
+    });
+  }
   // [FN:publishViewNow]
   function publishViewNow(force) {
     if (!isMaster() || !initialized) return;
@@ -1347,12 +1424,57 @@
     const sig = followMode ? JSON.stringify([true, payload.x, payload.y, payload.z]) : 'off';
     if (!force && sig === viewSig) return;
     viewSig = sig;
-    dbPut(VIEW_PATH, payload).catch(function () {});
+    if (viewInflight > 0) viewNeedFinal = true;
+    if (!force && viewInflight >= 4) return; // limite de envios simultâneos; o settle manda o mais novo
+    sendViewPayload(payload);
   }
   // [FN:scheduleViewPublish]
   function scheduleViewPublish() {
     if (!isMaster() || !followMode || !visible || viewPubTimer) return;
-    viewPubTimer = setTimeout(function () { viewPubTimer = null; publishViewNow(false); }, 140);
+    viewPubTimer = setTimeout(function () { viewPubTimer = null; publishViewNow(false); }, VIEW_PUB_MS);
+  }
+  // [FN:applyViewState]
+  function applyViewState(v) {
+    const ok = v && typeof v === 'object' && typeof v.follow === 'boolean';
+    const camOk = ok && v.follow === true && isFinite(v.x) && isFinite(v.y) && isFinite(v.z);
+    if (isMaster()) {
+      if (viewInit) return;
+      viewInit = true;
+      if (camOk) {
+        followMode = true;
+        applyRemoteCam(v);
+        const p = viewPayload();
+        viewSig = JSON.stringify([true, p.x, p.y, p.z]);
+      }
+      updateFollowUI();
+      if (followMode) publishViewNow(true);
+      requestDraw();
+      return;
+    }
+    if (camOk) {
+      const at = Number(v.at) || 0;
+      if (at && viewLastAt && at < viewLastAt) return; // evento atrasado (fora de ordem)
+      viewLastAt = at || viewLastAt;
+      const was = followMode;
+      followMode = true;
+      if (!was) { cancelGesture(); pointers.clear(); updateToolUI(); }
+      applyRemoteCam(v);
+    } else if (followMode) {
+      followMode = false;
+      camTarget = null;
+      viewLastAt = 0;
+      stopFollowAnim();
+      updateToolUI();
+      requestDraw();
+    }
+  }
+  // [FN:handleViewEvent]
+  function handleViewEvent(raw) {
+    let m;
+    try { m = JSON.parse(raw); } catch (e) { return; }
+    if (!m) return;
+    if (m.path === '/') applyViewState(m.data);
+    else if (typeof m.path === 'string' && m.path.charAt(0) === '/') pollView();
   }
   // [FN:pollView]
   async function pollView() {
@@ -1361,45 +1483,41 @@
     try {
       const v = await dbGet(VIEW_PATH);
       if (!visible) { viewPolling = false; return; }
-      const ok = v && typeof v === 'object' && typeof v.follow === 'boolean';
-      const camOk = ok && v.follow === true && isFinite(v.x) && isFinite(v.y) && isFinite(v.z);
-      if (isMaster()) {
-        if (!viewInit) {
-          viewInit = true;
-          if (camOk) {
-            followMode = true;
-            applyRemoteCam(v);
-            const p = viewPayload();
-            viewSig = JSON.stringify([true, p.x, p.y, p.z]);
-          }
-          updateFollowUI();
-          if (followMode) publishViewNow(true);
-          requestDraw();
-        }
-      } else if (camOk) {
-        const was = followMode;
-        followMode = true;
-        if (!was) { cancelGesture(); pointers.clear(); updateToolUI(); }
-        if (applyRemoteCam(v)) requestDraw();
-      } else if (followMode) {
-        followMode = false;
-        updateToolUI();
-        requestDraw();
-      }
+      applyViewState(v);
     } catch (e) { /* rede oscilou: tenta no próximo ciclo */ }
     viewPolling = false;
   }
-  // [FN:startViewPoll]
-  function startViewPoll() {
-    stopViewPoll();
-    pollView();
-    viewPollTimer = setInterval(function () {
+  // [FN:startViewFallback]
+  function startViewFallback() {
+    if (viewFallbackTimer) return;
+    viewFallbackTimer = setInterval(function () {
       if (document.visibilityState !== 'hidden' && visible) pollView();
     }, VIEW_POLL_MS);
   }
-  // [FN:stopViewPoll]
-  function stopViewPoll() {
-    if (viewPollTimer) { clearInterval(viewPollTimer); viewPollTimer = null; }
+  // [FN:stopViewFallback]
+  function stopViewFallback() {
+    if (viewFallbackTimer) { clearInterval(viewFallbackTimer); viewFallbackTimer = null; }
+  }
+  // [FN:startViewStream]
+  function startViewStream() {
+    stopViewStream();
+    pollView();
+    if (typeof EventSource === 'function' && typeof DB_URL === 'string') {
+      try {
+        viewES = new EventSource(DB_URL + VIEW_PATH + '.json');
+        viewES.addEventListener('put', function (e) { handleViewEvent(e.data); });
+        viewES.addEventListener('patch', function (e) { handleViewEvent(e.data); });
+        viewES.onopen = function () { stopViewFallback(); };
+        viewES.onerror = function () { startViewFallback(); };
+      } catch (e) { startViewFallback(); }
+    } else {
+      startViewFallback();
+    }
+  }
+  // [FN:stopViewStream]
+  function stopViewStream() {
+    stopViewFallback();
+    if (viewES) { try { viewES.close(); } catch (e) {} viewES = null; }
   }
   // [FN:updateFollowUI]
   function updateFollowUI() {
@@ -1412,6 +1530,7 @@
   function toggleFollowMode() {
     if (!isMaster()) return;
     followMode = !followMode;
+    if (!followMode) { camTarget = null; stopFollowAnim(); }
     updateFollowUI();
     publishViewNow(true);
     try { toast(followMode ? 'Câmera sincronizada.' : 'Câmera livre.', ''); } catch (e) {}
@@ -1440,7 +1559,7 @@
   function canUseTool(t) {
     if (t === 'move' || t === 'ruler') return true;
     if (!isMaster()) return false;
-    return ['draw', 'line', 'rect', 'text', 'erase', 'select', 'fog'].indexOf(t) >= 0;
+    return ['draw', 'line', 'rect', 'text', 'erase', 'select', 'fog', 'unfog'].indexOf(t) >= 0;
   }
   // [FN:updateToolUI]
   function updateToolUI() {
@@ -1992,7 +2111,7 @@
       requestDraw();
       return;
     }
-    if (activeTool === 'rect' || activeTool === 'fog') {
+    if (activeTool === 'rect' || activeTool === 'fog' || activeTool === 'unfog') {
       const w = s2w(p.x, p.y);
       rectDraft = { x: w[0], y: w[1], w: 0, h: 0, k: activeTool };
       gesture = 'rect';
@@ -2232,7 +2351,7 @@
     }
     if (gesture === 'rect' && rectDraft) {
       const a = rectDraft.x, b = rectDraft.y;
-      const kind = rectDraft.k === 'fog' ? 'fog' : 'rect';
+      const kind = rectDraft.k === 'fog' ? 'fog' : rectDraft.k === 'unfog' ? 'unfog' : 'rect';
       let w = rectDraft.w, h = rectDraft.h;
       rectDraft = null; gesture = null;
       const x = w < 0 ? a + w : a, y = h < 0 ? b + h : b;
@@ -2240,6 +2359,7 @@
       if (w * cam.z >= 5 || h * cam.z >= 5) {
         draw();
         if (kind === 'fog') addStroke({ k: 'fog', x: round1(x), y: round1(y), w: round1(w), h: round1(h) });
+        else if (kind === 'unfog') applyUnfog({ x: round1(x), y: round1(y), w: round1(w), h: round1(h) });
         else addStroke({ k: 'rect', c: INK, lw: lineW, x: round1(x), y: round1(y), w: round1(w), h: round1(h) });
       } else {
         draw();
@@ -2331,7 +2451,7 @@
     if (e.key === '+' || e.key === '=') { e.preventDefault(); if (isMaster() || !followMode) zoomAtCenter(1.25); return; }
     if (e.key === '-' || e.key === '_') { e.preventDefault(); if (isMaster() || !followMode) zoomAtCenter(0.8); return; }
     if (e.key === '0') { e.preventDefault(); if (isMaster() || !followMode) zoomAtCenter(1 / cam.z); return; }
-    const tools = { v: 'select', b: 'draw', l: 'line', r: 'rect', t: 'text', e: 'erase', o: 'fog', i: 'ruler' };
+    const tools = { v: 'select', b: 'draw', l: 'line', r: 'rect', t: 'text', e: 'erase', o: 'fog', u: 'unfog', i: 'ruler' };
     const toolKey = tools[String(e.key || '').toLowerCase()];
     if (toolKey) {
       if (canUseTool(toolKey)) { setTool(toolKey); e.preventDefault(); }
@@ -2413,7 +2533,6 @@
         if (e.target.closest && e.target.closest('#mapUndo')) { undoMap(); return; }
         if (e.target.closest && e.target.closest('#mapRedo')) { redoMap(); return; }
         if (e.target.closest && e.target.closest('#mapClearAll')) { clearAllMap(); return; }
-        if (e.target.closest && e.target.closest('#mapClearFog')) { clearFog(); return; }
         if (e.target.closest && e.target.closest('#mapCenter')) { centerMap(); }
       });
     }
@@ -2463,7 +2582,7 @@
     updateFollowUI();
     requestAnimationFrame(function () { fitStage(); resizeCanvas(); pollMap(true); });
     startPoll();
-    startViewPoll();
+    startViewStream();
   }
   // [FN:leave]
   function leave() {
@@ -2474,6 +2593,9 @@
     }
     if (viewPubTimer) { clearTimeout(viewPubTimer); viewPubTimer = null; }
     viewInit = false;
+    viewLastAt = 0;
+    camTarget = null;
+    stopFollowAnim();
     visible = false;
     spaceHeld = false;
     closeMapMenu();
@@ -2481,7 +2603,7 @@
     cancelGesture();
     pointers.clear();
     stopPoll();
-    stopViewPoll();
+    stopViewStream();
     selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
     updateHistoryUI();
     updateSelTools();

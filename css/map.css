@@ -4,7 +4,8 @@
 /* ---------- Mapa compartilhado (grade infinita + tokens + desenho) ---------- */
 .map-bar{display:flex;flex-direction:column;gap:6px;margin:0 0 10px}
 .map-row{display:flex;align-items:center;gap:4px;min-width:0}
-.map-row-tools{display:flex;gap:4px;flex:1 1 auto}
+.map-row-tools{display:flex;gap:4px;flex:1 1 auto;min-width:0}
+.map-row-tools .map-btn{flex:1 1 0;width:auto;min-width:0;max-width:38px}
 .map-history{display:flex;align-items:center;gap:4px}
 .map-sep{width:2px;height:24px;background:#d0d0d0;margin:0 3px;flex:0 0 auto}
 .map-btn{flex:0 0 auto;width:38px;height:38px;padding:0;display:inline-grid;place-items:center;border:2px solid var(--ink);background:#fff;color:var(--ink);box-shadow:2px 2px 0 var(--ink);cursor:pointer}
@@ -76,8 +77,9 @@ body.notes-open .notes-area{min-height:0;overflow:auto;resize:none}
 @media screen and (max-width:640px){
   .map-bar{gap:6px;margin-bottom:9px}
   .map-row{gap:3px}
-  .map-row-tools{gap:3px}
+  .map-row-tools{gap:2px}
   .map-btn{width:32px;height:32px}
+  .map-row-tools .map-btn{max-width:32px}
   .map-btn svg{width:16px;height:16px}
   .map-thick{height:32px}
   .map-thick-btn{width:30px}

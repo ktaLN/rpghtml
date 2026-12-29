@@ -35,8 +35,8 @@ Senha do mestre: `mestre123`.
 
 ## Decisões
 
-- Dados na nuvem: `/rolls` (pool, últimas 20, expiram em 15 min), `/public/rollColors`, `/public/map` (`{v,at,data}` JSON do mapa), `/public/mapView` (`{follow,x,y,z,at}` câmera sincronizada do mestre; players seguem com polling 500 ms), `/revs`/`/blobs` (fichas criptografadas), `/meta`.
+- Dados na nuvem: `/rolls` (pool, últimas 20, expiram em 15 min), `/public/rollColors`, `/public/map` (`{v,at,data}` JSON do mapa), `/public/mapView` (`{follow,x,y,z,at}` câmera sincronizada do mestre; players recebem por EventSource streaming com fallback de polling 350 ms e interpolam a câmera), `/revs`/`/blobs` (fichas criptografadas), `/meta`.
 - Regras RTDB de `/public` incluem validação de `map` e `mapView`; `/rolls` exige `groups`.
-- Mapa: estado `{tokens:{playerId:{x,y}}, npcs:[...], strokes:[...]}`; seleção livre do mestre pega traços e tokens (PJ/NPC) e move em conjunto. Área escondida dos players é um traço `{k:'fog',x,y,w,h}` em `strokes` (mestre vê translúcido; players, bloco cinza opaco). Zoom 0.1–3; atalhos em `onKeyDown` (map.js) e `wireShortcuts` (init.js).
+- Mapa: estado `{tokens:{playerId:{x,y}}, npcs:[...], strokes:[...]}`; seleção livre do mestre pega traços e tokens (PJ/NPC) e move em conjunto. Área escondida dos players é um traço `{k:'fog',x,y,w,h}` em `strokes` (mestre vê translúcido; players, bloco cinza opaco e sem tokens/textos ancorados dentro). A ferramenta Desfog (`unfog`, tecla U) recorta o fog com um retângulo, dividindo-o em até 4 retângulos restantes. Zoom 0.1–3; atalhos em `onKeyDown` (map.js) e `wireShortcuts` (init.js).
 - Façanhas: `{label,text,cool,cd}`; `cool` = turnos de recarga, `cd` = contagem ativa (0 = pronta).
 - Testes de UI/CDP devem neutralizar salvamento quando forem só visuais (`clearInterval(pollTimer); scheduleSave=function(){}; cloudSave=function(){};`) e restaurar dados reais ao fim (ex.: `/public/map`).

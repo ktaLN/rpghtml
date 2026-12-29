@@ -10,3 +10,4 @@
 - 2026-12-28: Barra do mapa reorganizada em duas faixas: ferramentas (9) + histórico/grossura contextual + menu ⋯ com o resto.
 - 2026-12-28: Fog esconde de fato tokens e textos ancorados na área escondida (mesmo com zoom afastado).
 - 2026-12-28: Modo Sincronizar câmera: mestre publica a câmera em /public/mapView e os players seguem (arrastar/zoom bloqueados enquanto seguem).
+- 2026-12-28: Câmera sincronizada fluida (EventSource + interpolação, publicação ~20 Hz) e ferramenta Desfog (retângulo que revela o fog) no lugar de apagar tudo.
