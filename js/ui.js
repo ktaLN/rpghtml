@@ -121,6 +121,7 @@ const INFO = {
       ['Jogadores', 'Cada jogador pode mover apenas o próprio token, usar a régua, arrastar o mapa e dar zoom. O botão de mirar centraliza na origem.'],
       ['Grade e navegação', 'O mapa é compartilhado por todos e tem grade infinita só como referência visual: cada quadrado vale <b>1 metro</b>. Arraste com <b>Mover</b> para andar e use a roda do mouse ou pinça para o zoom.'],
       ['Esconder dos players', 'Com a ferramenta <b>Esconder</b>, arraste um retângulo: os players veem um bloco cinza opaco no lugar (esconde desenhos e tokens daquela área). Para o mestre a área fica translúcida com hachura. A borracha, a seleção e o Desfazer funcionam nela. O botão de olho cortado com X, ao lado da lixeira, apaga todas as áreas escondidas de uma vez (dá para desfazer).'],
+      ['Câmera sincronizada', 'No menu ⋯, o mestre liga <b>Sincronizar câmera</b>: a câmera de todos os players passa a acompanhar a câmera do mestre (arrastar e zoom) até ele desligar ou sair do mapa. Enquanto segue, o player pode mover o próprio token e usar a régua, mas não mexe na câmera.'],
       ['Atalhos do mapa', '<b>Espaço</b> (segure) mover · <b>B</b> desenhar · <b>V</b> selecionar · <b>L</b> linha · <b>R</b> retângulo · <b>T</b> texto · <b>E</b> apagar · <b>O</b> esconder · <b>I</b> régua · <b>Ctrl+Z</b> desfazer · <b>Ctrl+Shift+Z</b>/<b>Ctrl+Y</b> refazer · <b>Ctrl+S</b> salvar · <b>+</b>/<b>-</b> zoom · <b>0</b> zoom 100% · <b>Delete</b> apaga seleção · <b>Esc</b> cancela/limpa seleção.']
     ]
   },

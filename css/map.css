@@ -33,6 +33,10 @@
 .map-menu-item svg{width:16px;height:16px;flex:0 0 16px;display:block}
 .map-menu-item:hover{background:#f1f1f1}
 .map-menu-item.danger{color:#b3261e}
+.map-menu-item .map-menu-check{margin-left:auto;font-size:12px;visibility:hidden}
+.map-menu-item.on{background:var(--ink);color:#fff}
+.map-menu-item.on:hover{background:#262626}
+.map-menu-item.on .map-menu-check{visibility:visible}
 .map-menu-item:focus-visible{outline:2px dashed var(--ink);outline-offset:-3px}
 .map-menu-sep{height:2px;background:#e2e2e2;margin:4px 2px}
 .map-stage{position:relative;height:clamp(340px,62vh,620px);border:2px solid var(--ink);background:#fff;box-shadow:var(--shadow);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}

@@ -33,6 +33,13 @@
   let visible = false;
   let pollTimer = null;
   let polling = false;
+  /* câmera sincronizada (/public/mapView): o mestre publica a câmera; players seguem */
+  const VIEW_PATH = '/public/mapView';
+  const VIEW_POLL_MS = 500;
+  let followMode = false;
+  let viewInit = false;
+  let viewPollTimer = null, viewPolling = false;
+  let viewPubTimer = null, viewSig = '';
   let tool = 'move';
   let lineW = LINE_W;
   let eraser = null; // { pts:[{x,y}], hits:{strokeIdx: true|{seg[]}|{edges[]}} }
@@ -234,6 +241,7 @@
   /* ---------------- Desenho ---------------- */
   // [FN:requestDraw]
   function requestDraw() {
+    if (followMode && isMaster()) scheduleViewPublish();
     if (drawRaf) return;
     drawRaf = requestAnimationFrame(function () { drawRaf = 0; draw(); });
   }
@@ -357,7 +365,10 @@
         const b = strokeBox(s);
         ctx.lineJoin = 'miter';
         ctx.strokeRect(b.x, b.y, b.w, b.h);
-      } else if (s.k === 'text') { drawText(ctx, s.text, s.x, s.y); }
+      } else if (s.k === 'text') {
+        if (!isMaster() && inFogWorld(s.x, s.y)) return;
+        drawText(ctx, s.text, s.x, s.y);
+      }
     });
   }
   /* trilha cinza da borracha (linha de apagamento) */
@@ -579,14 +590,17 @@
   }
   // [FN:drawTokens]
   function drawTokens() {
+    const master = isMaster();
     const list = players();
     list.forEach(function (p, i) {
       const pos = playerTokenPos(p.id, i, list.length);
+      if (!master && inFogWorld(pos.x, pos.y)) return;
       const sp = w2s(pos.x, pos.y);
       if (sp[0] < -60 || sp[0] > viewW + 60 || sp[1] < -60 || sp[1] > viewH + 60) return;
       drawOneToken(sp, tokenColor(p.id, i), initialOf(p.name), p.name);
     });
     state.npcs.forEach(function (n) {
+      if (!master && inFogWorld(n.x, n.y)) return;
       const sp = w2s(n.x, n.y);
       if (sp[0] < -60 || sp[0] > viewW + 60 || sp[1] < -60 || sp[1] > viewH + 60) return;
       drawOneToken(sp, n.color, n.text || initialOf(n.name), n.name);
@@ -655,6 +669,14 @@
     ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(label, bx + bw / 2, by + bh / 2 + 0.5);
     ctx.restore();
+  }
+  // [FN:inFogWorld]
+  function inFogWorld(x, y) {
+    for (let i = 0; i < state.strokes.length; i++) {
+      const s = state.strokes[i];
+      if (s.k === 'fog' && x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h) return true;
+    }
+    return false;
   }
   // [FN:drawFog]
   function drawFog() {
@@ -1298,6 +1320,103 @@
   function stopPoll() {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   }
+  // [FN:applyRemoteCam]
+  function applyRemoteCam(v) {
+    if (!v || !isFinite(v.x) || !isFinite(v.y) || !isFinite(v.z)) return false;
+    const nx = Number(v.x), ny = Number(v.y), nz = clamp(Number(v.z), MIN_Z, MAX_Z);
+    if (!isFinite(nx) || !isFinite(ny)) return false;
+    if (Math.abs(cam.x - nx) < 0.01 && Math.abs(cam.y - ny) < 0.01 && Math.abs(cam.z - nz) < 0.0005) return false;
+    cam.x = nx; cam.y = ny; cam.z = nz;
+    return true;
+  }
+  // [FN:viewPayload]
+  function viewPayload() {
+    return {
+      follow: !!followMode,
+      x: Math.round(cam.x * 10) / 10,
+      y: Math.round(cam.y * 10) / 10,
+      z: Math.round(cam.z * 1000) / 1000,
+      at: Date.now()
+    };
+  }
+  // [FN:publishViewNow]
+  function publishViewNow(force) {
+    if (!isMaster() || !initialized) return;
+    if (viewPubTimer) { clearTimeout(viewPubTimer); viewPubTimer = null; }
+    const payload = followMode ? viewPayload() : { follow: false, at: Date.now() };
+    const sig = followMode ? JSON.stringify([true, payload.x, payload.y, payload.z]) : 'off';
+    if (!force && sig === viewSig) return;
+    viewSig = sig;
+    dbPut(VIEW_PATH, payload).catch(function () {});
+  }
+  // [FN:scheduleViewPublish]
+  function scheduleViewPublish() {
+    if (!isMaster() || !followMode || !visible || viewPubTimer) return;
+    viewPubTimer = setTimeout(function () { viewPubTimer = null; publishViewNow(false); }, 140);
+  }
+  // [FN:pollView]
+  async function pollView() {
+    if (viewPolling || !visible) return;
+    viewPolling = true;
+    try {
+      const v = await dbGet(VIEW_PATH);
+      if (!visible) { viewPolling = false; return; }
+      const ok = v && typeof v === 'object' && typeof v.follow === 'boolean';
+      const camOk = ok && v.follow === true && isFinite(v.x) && isFinite(v.y) && isFinite(v.z);
+      if (isMaster()) {
+        if (!viewInit) {
+          viewInit = true;
+          if (camOk) {
+            followMode = true;
+            applyRemoteCam(v);
+            const p = viewPayload();
+            viewSig = JSON.stringify([true, p.x, p.y, p.z]);
+          }
+          updateFollowUI();
+          if (followMode) publishViewNow(true);
+          requestDraw();
+        }
+      } else if (camOk) {
+        const was = followMode;
+        followMode = true;
+        if (!was) { cancelGesture(); pointers.clear(); updateToolUI(); }
+        if (applyRemoteCam(v)) requestDraw();
+      } else if (followMode) {
+        followMode = false;
+        updateToolUI();
+        requestDraw();
+      }
+    } catch (e) { /* rede oscilou: tenta no próximo ciclo */ }
+    viewPolling = false;
+  }
+  // [FN:startViewPoll]
+  function startViewPoll() {
+    stopViewPoll();
+    pollView();
+    viewPollTimer = setInterval(function () {
+      if (document.visibilityState !== 'hidden' && visible) pollView();
+    }, VIEW_POLL_MS);
+  }
+  // [FN:stopViewPoll]
+  function stopViewPoll() {
+    if (viewPollTimer) { clearInterval(viewPollTimer); viewPollTimer = null; }
+  }
+  // [FN:updateFollowUI]
+  function updateFollowUI() {
+    const b = document.getElementById('mapFollowBtn');
+    if (!b) return;
+    b.classList.toggle('on', !!followMode);
+    b.setAttribute('aria-checked', followMode ? 'true' : 'false');
+  }
+  // [FN:toggleFollowMode]
+  function toggleFollowMode() {
+    if (!isMaster()) return;
+    followMode = !followMode;
+    updateFollowUI();
+    publishViewNow(true);
+    try { toast(followMode ? 'Câmera sincronizada.' : 'Câmera livre.', ''); } catch (e) {}
+    requestDraw();
+  }
 
   // [SEC:MAP:TOOLS]
   /* ---------------- Ferramentas / UI ---------------- */
@@ -1345,6 +1464,7 @@
     updateHistoryUI();
     if (canvas) {
       canvas.style.cursor = spaceHeld ? 'grab'
+        : (!m && followMode) ? 'default'
         : tool === 'move' ? 'grab'
         : tool === 'erase' ? 'cell'
         : tool === 'select' ? (moveArmed ? 'move' : 'crosshair')
@@ -1371,6 +1491,7 @@
   }
   // [FN:centerMap]
   function centerMap() {
+    if (!isMaster() && followMode) return;
     cam.x = 0; cam.y = 0;
     requestDraw();
   }
@@ -1776,6 +1897,7 @@
     pointers.set(e.pointerId, p);
     e.preventDefault();
     if (pointers.size === 2) {
+      if (!isMaster() && followMode) return;
       cancelGesture();
       startPinch();
       return;
@@ -1817,6 +1939,7 @@
           return;
         }
       }
+      if (!m && followMode) return;
       gesture = 'pan';
       panStart = { x: p.x, y: p.y, cx: cam.x, cy: cam.y };
       if (canvas) canvas.style.cursor = 'grabbing';
@@ -1896,6 +2019,7 @@
     const p = localPt(e);
     pointers.set(e.pointerId, p);
     if (pointers.size >= 2) {
+      if (!isMaster() && followMode) return;
       if (gesture !== 'pinch') { cancelGesture(); startPinch(); }
       updatePinch();
       return;
@@ -2204,9 +2328,9 @@
       if (deleteSelectedStrokes()) e.preventDefault();
       return;
     }
-    if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomAtCenter(1.25); return; }
-    if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomAtCenter(0.8); return; }
-    if (e.key === '0') { e.preventDefault(); zoomAtCenter(1 / cam.z); return; }
+    if (e.key === '+' || e.key === '=') { e.preventDefault(); if (isMaster() || !followMode) zoomAtCenter(1.25); return; }
+    if (e.key === '-' || e.key === '_') { e.preventDefault(); if (isMaster() || !followMode) zoomAtCenter(0.8); return; }
+    if (e.key === '0') { e.preventDefault(); if (isMaster() || !followMode) zoomAtCenter(1 / cam.z); return; }
     const tools = { v: 'select', b: 'draw', l: 'line', r: 'rect', t: 'text', e: 'erase', o: 'fog', i: 'ruler' };
     const toolKey = tools[String(e.key || '').toLowerCase()];
     if (toolKey) {
@@ -2259,6 +2383,7 @@
     canvas.addEventListener('wheel', function (e) {
       if (!visible) return;
       e.preventDefault();
+      if (!isMaster() && followMode) return;
       const p = localPt(e);
       const before = s2w(p.x, p.y);
       const z = clamp(cam.z * Math.exp(-e.deltaY * 0.0015), MIN_Z, MAX_Z);
@@ -2272,6 +2397,7 @@
       bar.addEventListener('click', function (e) {
         if (e.target.closest && e.target.closest('#mapMoreBtn')) { toggleMapMenu(); return; }
         closeMapMenu();
+        if (e.target.closest && e.target.closest('#mapFollowBtn')) { toggleFollowMode(); return; }
         if (e.target.closest && e.target.closest('#mapNpcBtn')) { openNpcModal(); return; }
         if (e.target.closest && e.target.closest('#mapSaveScene')) { saveScene(); return; }
         if (e.target.closest && e.target.closest('#mapImportBtn')) {
@@ -2331,13 +2457,23 @@
     if (!initialized) init();
     if (!initialized) return;
     visible = true;
+    viewInit = false;
     document.body.classList.add('map-open');
     updateToolUI();
+    updateFollowUI();
     requestAnimationFrame(function () { fitStage(); resizeCanvas(); pollMap(true); });
     startPoll();
+    startViewPoll();
   }
   // [FN:leave]
   function leave() {
+    if (isMaster() && followMode) {
+      followMode = false;
+      publishViewNow(true);
+      updateFollowUI();
+    }
+    if (viewPubTimer) { clearTimeout(viewPubTimer); viewPubTimer = null; }
+    viewInit = false;
     visible = false;
     spaceHeld = false;
     closeMapMenu();
@@ -2345,6 +2481,7 @@
     cancelGesture();
     pointers.clear();
     stopPoll();
+    stopViewPoll();
     selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
     updateHistoryUI();
     updateSelTools();
@@ -2353,6 +2490,7 @@
   function refresh() {
     if (!visible) return;
     requestAnimationFrame(function () { resizeCanvas(); pollMap(true); });
+    pollView();
   }
 
   window.Mapa = { init: init, enter: enter, leave: leave, refresh: refresh };

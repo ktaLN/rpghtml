@@ -8,3 +8,5 @@
 - 2026-12-28: Atalhos do mapa: Espaço (segurar) mover, B desenhar, V selecionar, L linha, R retângulo, T texto, E apagar, O esconder, I régua.
 - 2026-12-28: Botão no mapa para apagar somente as áreas escondidas (fog), com desfazer.
 - 2026-12-28: Barra do mapa reorganizada em duas faixas: ferramentas (9) + histórico/grossura contextual + menu ⋯ com o resto.
+- 2026-12-28: Fog esconde de fato tokens e textos ancorados na área escondida (mesmo com zoom afastado).
+- 2026-12-28: Modo Sincronizar câmera: mestre publica a câmera em /public/mapView e os players seguem (arrastar/zoom bloqueados enquanto seguem).
