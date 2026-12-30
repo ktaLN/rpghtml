@@ -1,6 +1,24 @@
 /* [SEC:OVERLAYS] Popups, rodapé, toast, flash, anotações e modo visualização
    Arquivo: css/overlays.css (dividido de css/fichas.css; ordem de carregamento importa) */
 /* [SEC:MODALS] */
+/* [UI:COLORPICKER] seletor de cor: presets + 15ª peça (quadrado SV + matiz + hex) */
+.cp{display:flex;flex-direction:column;align-items:center;width:100%}
+.cp-presets{display:grid;grid-template-columns:repeat(5,30px);gap:8px;justify-content:center;margin:10px 0 0}
+.cp-custom{position:relative;background:conic-gradient(#ff0000,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff0000)}
+.cp-custom-dot{position:absolute;left:50%;top:50%;width:12px;height:12px;transform:translate(-50%,-50%);border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px var(--ink);display:none;pointer-events:none}
+.cp-more{display:flex;justify-content:center;width:100%;margin-top:12px}
+.cp-more[hidden]{display:none!important}
+.cw{display:flex;flex-direction:column;align-items:center;gap:9px;width:100%}
+.cw-sq{display:block;width:172px;height:172px;max-width:100%;border:2px solid var(--ink);border-radius:0;background:#fff;cursor:crosshair;touch-action:none}
+.cw-hue{-webkit-appearance:none;appearance:none;width:100%;max-width:220px;height:20px;margin:0;border:2px solid var(--ink);border-radius:0;padding:0;background:linear-gradient(90deg,#f00 0%,#ff0 16.66%,#0f0 33.33%,#0ff 50%,#00f 66.66%,#f0f 83.33%,#f00 100%);cursor:pointer;touch-action:none}
+.cw-hue::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:26px;border:2px solid var(--ink);border-radius:0;background:#fff;box-shadow:0 0 0 1px #fff;cursor:pointer}
+.cw-hue::-moz-range-thumb{width:14px;height:24px;border:2px solid var(--ink);border-radius:0;background:#fff;cursor:pointer}
+.cw-hue:focus-visible{outline:2px dashed var(--ink);outline-offset:3px}
+.cw-foot{display:flex;align-items:center;justify-content:center;gap:8px}
+.cw-swatch{flex:0 0 auto;width:30px;height:30px;border:2px solid var(--ink)}
+.cw-hex{width:98px;height:32px;padding:0 4px;border:2px solid var(--ink);background:#fff;color:var(--ink);font:700 12px var(--f-body);letter-spacing:.6px;text-align:center;text-transform:uppercase}
+.cw-hex:focus{outline:2px dashed var(--ink);outline-offset:2px}
+#rollColorPicker,#mapNpcPicker,#mapColorPicker{width:100%}
 /* ---------- Popups (informação e dados) ---------- */
 .modal{position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.55);display:flex;align-items:flex-start;justify-content:center;padding:calc(24px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom));overflow:auto}
 .modal[hidden]{display:none!important}
@@ -54,7 +72,6 @@
 .rc-preview{display:flex;justify-content:center;margin:0 0 14px;padding:10px;border:2px dashed #bbb}
 .rc-preview .roll-who{font-size:14px;padding:3px 10px}
 .rc-input{display:block;width:100%;height:46px;padding:2px;border:2px solid var(--ink);background:#fff;cursor:pointer}
-.rc-presets{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 2px}
 .rc-swatch{width:30px;height:30px;padding:0;border:2px solid var(--ink);border-radius:2px;cursor:pointer}
 .rc-swatch.on{outline:2px solid var(--ink);outline-offset:2px}
 

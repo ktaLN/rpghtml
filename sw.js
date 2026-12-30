@@ -1,11 +1,11 @@
 /* Offline dos apps locais servidos em http://127.0.0.1:8080.
    Página: rede primeiro (pega edições), cache como rede de segurança quando o servidor está desligado.
    O localStorage não é afetado: a origem continua sendo a mesma. */
-const CACHE = 'rpg-local-v46';
+const CACHE = 'rpg-local-v48';
 const PAGES = [
   './index.html', './Fichas%20m%C3%BAltiplas.html', './Leitor%20pr%C3%A9%20sess%C3%A3o.html',
   './css/base.css', './css/sheet.css', './css/inventory.css', './css/overlays.css', './css/responsive.css', './css/map.css', './css/print.css', './css/gate.css',
-  './js/map.js', './js/core.js', './js/sheet.js', './js/stunts.js', './js/inventory.js', './js/view.js', './js/ui.js', './js/rolls.js', './js/data.js', './js/wire.js', './js/cloud.js', './js/gate.js', './js/init.js',
+  './js/map.js', './js/colorwheel.js', './js/core.js', './js/sheet.js', './js/stunts.js', './js/inventory.js', './js/view.js', './js/ui.js', './js/rolls.js', './js/data.js', './js/wire.js', './js/cloud.js', './js/gate.js', './js/init.js',
   './dice/style.css', './dice/css-dice-roller.js'
 ];
 

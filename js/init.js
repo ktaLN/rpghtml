@@ -107,32 +107,30 @@ async function bootGate() {
 function wireRollColor() {
   const btn = $('#btnRollColor'), modal = $('#rollColorModal');
   if (!btn || !modal) return;
-  const input = $('#rollColorInput'), prev = $('#rollColorPreview'), presets = $('#rollColorPresets');
+  const prev = $('#rollColorPreview');
   let draft = ROLL_DEFAULT_COLOR;
-  const paint = () => {
+  let picker = null;
+  const paintPreview = () => {
     prev.textContent = (session && session.name) || '';
     prev.style.background = draft;
     prev.style.color = rollContrast(draft);
-    if (rollHex(input.value) !== draft) input.value = draft;
-    $$('.rc-swatch', presets).forEach((b) => b.classList.toggle('on', b.dataset.color === draft));
   };
-  ROLL_PRESETS.forEach((c) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'rc-swatch'; b.dataset.color = c; b.style.background = c;
-    b.setAttribute('aria-label', 'Cor ' + c);
-    b.addEventListener('click', () => { draft = c; paint(); });
-    presets.appendChild(b);
-  });
-  input.addEventListener('input', () => {
-    draft = rollHex(input.value) || ROLL_DEFAULT_COLOR;
-    prev.style.background = draft;
-    prev.style.color = rollContrast(draft);
-    $$('.rc-swatch', presets).forEach((b) => b.classList.toggle('on', b.dataset.color === draft));
-  });
+  if (typeof MPColorPicker === 'function') {
+    const host = $('#rollColorPicker');
+    if (host) picker = MPColorPicker(host, {
+      initial: draft,
+      presets: ROLL_PRESETS,
+      onChange: (hex) => {
+        draft = rollHex(hex) || ROLL_DEFAULT_COLOR;
+        paintPreview();
+      }
+    });
+  }
   btn.addEventListener('click', () => {
     if (!session || session.kind !== 'pj') return;
     draft = rollColorOf(session.id);
-    paint();
+    if (picker) { picker.set(draft); picker.close(); }
+    paintPreview();
     openModal(modal);
   });
   const close = () => { modal.hidden = true; };

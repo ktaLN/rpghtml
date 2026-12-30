@@ -7,16 +7,16 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="dice/style.css?v=46">
+<link rel="stylesheet" href="dice/style.css?v=48">
 <!-- [SEC:CSS] CSS dividido por área; a ordem abaixo preserva a cascata original -->
-<link rel="stylesheet" href="css/base.css?v=46">
-<link rel="stylesheet" href="css/sheet.css?v=46">
-<link rel="stylesheet" href="css/inventory.css?v=46">
-<link rel="stylesheet" href="css/overlays.css?v=46">
-<link rel="stylesheet" href="css/responsive.css?v=46">
-<link rel="stylesheet" href="css/map.css?v=46">
-<link rel="stylesheet" href="css/print.css?v=46">
-<link rel="stylesheet" href="css/gate.css?v=46">
+<link rel="stylesheet" href="css/base.css?v=48">
+<link rel="stylesheet" href="css/sheet.css?v=48">
+<link rel="stylesheet" href="css/inventory.css?v=48">
+<link rel="stylesheet" href="css/overlays.css?v=48">
+<link rel="stylesheet" href="css/responsive.css?v=48">
+<link rel="stylesheet" href="css/map.css?v=48">
+<link rel="stylesheet" href="css/print.css?v=48">
+<link rel="stylesheet" href="css/gate.css?v=48">
 </head>
 <body class="gated">
 
@@ -404,6 +404,15 @@
               <button class="map-btn" type="button" id="mapRedo" data-map-master title="Refazer (Ctrl+Shift+Z)" aria-label="Refazer" hidden disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"></path><path d="M20 9h-9a7 7 0 0 0-7 7v3"></path></svg></button>
             </div>
             <span class="map-sep" data-map-master hidden></span>
+            <!-- [BTN:MAP-COLOR] cor do traço e preenchimento do retângulo (menu flutuante) -->
+            <div class="map-color-wrap" id="mapColorWrap">
+              <button class="map-btn map-color-btn" type="button" id="mapColorBtn" data-map-master title="Cor e preenchimento" aria-label="Cor e preenchimento" aria-haspopup="dialog" aria-expanded="false" hidden><i id="mapColorDot"></i></button>
+              <div class="map-pop" id="mapColorPop" role="dialog" aria-label="Cor do traço" hidden>
+                <div class="map-pop-title">Cor do traço</div>
+                <div id="mapColorPicker"></div>
+                <button class="map-fill-toggle" type="button" id="mapFillToggle" aria-pressed="false" hidden><span class="map-fill-check" aria-hidden="true">✓</span><span>Preencher retângulo</span></button>
+              </div>
+            </div>
             <div class="map-thick" id="mapThick" role="group" aria-label="Grossura da linha" hidden>
               <button class="map-thick-btn" type="button" data-map-width="2" aria-pressed="false" title="Linha fina" aria-label="Linha fina"><i style="width:14px;height:2px"></i></button>
               <button class="map-thick-btn on" type="button" data-map-width="3" aria-pressed="true" title="Linha média" aria-label="Linha média"><i style="width:14px;height:3px"></i></button>
@@ -413,6 +422,7 @@
               <button class="map-btn map-more-btn" type="button" id="mapMoreBtn" title="Mais ações" aria-label="Mais ações" aria-haspopup="menu" aria-expanded="false" aria-controls="mapMenu">⋯</button>
               <div class="map-menu" id="mapMenu" role="menu" hidden>
                 <button class="map-menu-item" type="button" role="menuitem" id="mapCenter"  title="Centralizar" aria-label="Centralizar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"></circle><circle cx="12" cy="12" r="1" fill="currentColor"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path></svg><span>Centralizar</span></button>
+                <div class="map-menu-pjs" id="mapCenterPjs" role="group" aria-label="Centralizar em PJ" hidden></div>
                 <!-- [BTN:FOLLOW] sincronizar a câmera de todos os players com a do mestre -->
                 <button class="map-menu-item map-menu-toggle" type="button" role="menuitemcheckbox" aria-checked="false" id="mapFollowBtn" data-map-master title="Sincronizar câmera (todos seguem a sua)" aria-label="Sincronizar câmera" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path><circle cx="12" cy="10.5" r="2.5"></circle></svg><span>Sincronizar câmera</span><b class="map-menu-check" aria-hidden="true">✓</b></button>
                 <button class="map-menu-item" type="button" role="menuitem" data-map-master id="mapNpcBtn" hidden title="NPCs no mapa" aria-label="NPCs no mapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"></circle><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1"></path><path d="M19 8v6M16 11h6"></path></svg><span>NPCs no mapa</span></button>
@@ -520,9 +530,8 @@
     </div>
     <div class="modal-body">
       <div class="rc-preview"><span class="roll-who" id="rollColorPreview"></span></div>
-      <label class="lbl" for="rollColorInput">Cor de fundo</label>
-      <input type="color" id="rollColorInput" class="rc-input" value="#111111">
-      <div class="rc-presets" id="rollColorPresets" role="group" aria-label="Cores prontas"></div>
+      <label class="lbl">Cor</label>
+      <div id="rollColorPicker"></div>
       <div class="gate-row">
         <button class="gate-btn primary" id="rollColorSave" type="button">Salvar</button>
         <button class="gate-btn" id="rollColorCancel" type="button">Cancelar</button>
@@ -548,7 +557,8 @@
       <div class="map-npc-grid">
         <div><label class="lbl" for="mapNpcName">Nome</label><input id="mapNpcName" class="field" type="text" maxlength="40" autocomplete="off" placeholder="Nome do NPC"></div>
         <div><label class="lbl" for="mapNpcText">Letra / palavra</label><input id="mapNpcText" class="field" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="Ex.: G, ORC, CHEFE"></div>
-        <div class="full"><label class="lbl" for="mapNpcColor">Cor</label><input type="color" id="mapNpcColor" class="rc-input" value="#c62828"><div class="rc-presets" id="mapNpcPresets" role="group" aria-label="Cores prontas"></div></div>
+        <div><label class="lbl" for="mapNpcSize">Tamanho (m)</label><input id="mapNpcSize" class="field" type="number" min="0.2" max="8" step="0.1" inputmode="decimal" value="0.8"></div>
+        <div class="full"><label class="lbl">Cor</label><input type="hidden" id="mapNpcColor" value="#c62828"><div id="mapNpcPicker"></div></div>
       </div>
       <div class="gate-row">
         <button class="gate-btn primary" id="mapNpcSave" type="button">Adicionar ao mapa</button>
@@ -559,25 +569,47 @@
   </div>
 </div>
 
+
+<!-- [SEC:MODAL:MAPIMPORT] -->
+<!-- Popup de importação de cena JSON (adicionar à cena atual ou substituir) -->
+<div class="modal" id="mapImportModal" hidden role="dialog" aria-modal="true" aria-labelledby="mapImportTitle">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 id="mapImportTitle">Importar cena</h2>
+      <button class="modal-x" id="mapImportClose" type="button" aria-label="Fechar">×</button>
+    </div>
+    <div class="modal-body map-import-body">
+      <p class="map-import-name" id="mapImportName"></p>
+      <p class="map-import-q">Adicionar à cena atual ou substituir tudo?</p>
+      <div class="gate-row">
+        <button class="gate-btn primary" id="mapImportAdd" type="button">Adicionar</button>
+        <button class="gate-btn" id="mapImportReplace" type="button">Substituir</button>
+        <button class="gate-btn" id="mapImportCancel" type="button">Cancelar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- [SEC:FILES] Entradas de arquivo ocultas -->
 <input type="file" id="fileJson" accept=".json,application/json" multiple hidden>
 <input type="file" id="fileSession" accept=".json,application/json" hidden>
 <input type="file" id="filePhoto" accept="image/*" hidden>
 
 <!-- [SEC:SCRIPTS] JS dividido por área (js/fichas.js virou módulos); carregar nesta ordem -->
-<script src="dice/css-dice-roller.js?v=46"></script>
-<script src="js/map.js?v=46"></script>
-<script src="js/core.js?v=46"></script>
-<script src="js/sheet.js?v=46"></script>
-<script src="js/stunts.js?v=46"></script>
-<script src="js/inventory.js?v=46"></script>
-<script src="js/view.js?v=46"></script>
-<script src="js/ui.js?v=46"></script>
-<script src="js/rolls.js?v=46"></script>
-<script src="js/data.js?v=46"></script>
-<script src="js/wire.js?v=46"></script>
-<script src="js/cloud.js?v=46"></script>
-<script src="js/gate.js?v=46"></script>
-<script src="js/init.js?v=46"></script>
+<script src="dice/css-dice-roller.js?v=48"></script>
+<script src="js/colorwheel.js?v=48"></script>
+<script src="js/map.js?v=48"></script>
+<script src="js/core.js?v=48"></script>
+<script src="js/sheet.js?v=48"></script>
+<script src="js/stunts.js?v=48"></script>
+<script src="js/inventory.js?v=48"></script>
+<script src="js/view.js?v=48"></script>
+<script src="js/ui.js?v=48"></script>
+<script src="js/rolls.js?v=48"></script>
+<script src="js/data.js?v=48"></script>
+<script src="js/wire.js?v=48"></script>
+<script src="js/cloud.js?v=48"></script>
+<script src="js/gate.js?v=48"></script>
+<script src="js/init.js?v=48"></script>
 </body>
 </html>

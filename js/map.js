@@ -15,7 +15,9 @@
   const MAX_CHARS = 360000;
   const MAX_STROKES = 700;
   const MAX_NPCS = 80;
-  const TOKEN_R = 16;
+  const TOKEN_SIZE_M = 0.8;              // diâmetro padrão do token em metros (1 quadrado = 1 m)
+  const TOKEN_R_W = GRID * TOKEN_SIZE_M / 2; // raio em unidades de mundo (não muda com o zoom)
+  const MIN_NPC_SIZE = 0.2, MAX_NPC_SIZE = 8;
   const INK = '#101010';
   const LINE_W = 3;
   const MIN_LW = 1, MAX_LW = 12;
@@ -23,6 +25,7 @@
   const MIN_Z = 0.1, MAX_Z = 3;
   const PALETTE = ['#37474f', '#c62828', '#6a1b9a', '#1565c0', '#00838f', '#2e7d32', '#ef6c00', '#ad1457', '#f9a825', '#5d4037'];
   const NPC_PRESETS = ['#c62828', '#ef6c00', '#f9a825', '#2e7d32', '#00838f', '#1565c0', '#6a1b9a', '#ad1457', '#5d4037', '#111111', '#37474f', '#90caf9', '#a5d6a7', '#ffab91'];
+  const DRAW_PRESETS = [INK, '#c62828', '#ef6c00', '#f9a825', '#2e7d32', '#00838f', '#1565c0', '#6a1b9a', '#ad1457', '#5d4037', '#37474f', '#8d6e63'];
 
   let stage, canvas, ctx;
   let viewW = 0, viewH = 0, dpr = 1;
@@ -35,18 +38,35 @@
   let polling = false;
   /* câmera sincronizada (/public/mapView): o mestre publica a câmera; players seguem */
   const VIEW_PATH = '/public/mapView';
-  const VIEW_POLL_MS = 350; // fallback se o streaming (EventSource) falhar
-  const VIEW_PUB_MS = 50;   // intervalo mínimo entre publicações da câmera do mestre
+  const VIEW_POLL_MS = 350;  // fallback se o streaming (EventSource) falhar
+  const VIEW_PUB_MS = 33;    // mestre publica ~30 Hz durante o movimento
+  const VIEW_LAG_MS = 80;    // atraso de reprodução no player (suaviza a rede)
+  const VIEW_EX_MS = 180;    // janela de extrapolação suave quando falta amostra
   let followMode = false;
   let viewInit = false;
   let viewPolling = false;
   let viewPubTimer = null, viewSig = '';
-  let viewES = null, viewFallbackTimer = null;
+  let viewES = null, viewFallbackTimer = null, viewSafetyTimer = null;
   let viewInflight = 0, viewNeedFinal = false, viewLastAt = 0;
-  let camTarget = null; // alvo suave da câmera do player quando segue o mestre
-  let followRaf = 0, followLastT = 0;
+  let viewSamples = []; // [{ at, recv, x, y, z }] amostras da câmera do mestre (player)
+  let followRaf = 0;
   let tool = 'move';
   let lineW = LINE_W;
+  let lineColor = INK;
+  let rectFill = false;
+  /* laser pointer dos players (/public/lasers/{id}) */
+  const LASER_PATH = '/public/lasers';
+  const LASER_MAX_PTS = 22;
+  const LASER_PUB_MS = 40;
+  const LASER_FADE_MS = 550;
+  const LASER_STALE_MS = 1500;
+  let lasers = new Map(); // id -> { color, pts:[[x,y]], live, local, updatedAt, fadeAt }
+  let laserES = null, laserFallbackTimer = null, laserSafetyTimer = null, laserPolling = false;
+  let laserRaf = 0;
+  let laserPubTimer = null, laserSending = false, laserQueued = null;
+  let laserSeenAt = {}; // último 'at' visto por id (evita aplicar amostra atrasada)
+  let laserSeeded = false;
+  let localLaser = null; // traço laser do próprio player enquanto pressiona
   let eraser = null; // { pts:[{x,y}], hits:{strokeIdx: true|{seg[]}|{edges[]}} }
   const ERASE_R = 12; // raio da borracha em px de tela
   const ERASE_GRAY = '#8f8f8f';
@@ -66,6 +86,7 @@
   let selDrag = null; // { indices, origs, start, snap }
   let ruler = null; // { a:{x,y}, b:{x,y} } em coordenadas de mundo
   let tapStart = null, tapMoved = false;
+  let pendingImport = null; // cena JSON aguardando escolha (Adicionar / Substituir)
 
   /* salvamento / histórico */
   let saving = false, pendingPayload = null;
@@ -77,6 +98,10 @@
   let npcEditId = null;
   let npcSourceId = '';
   let npcModalReady = false;
+  let npcPicker = null;
+  let mapColorPicker = null;
+  let mapColorReady = false;
+  let pendingDownloadAllowed = false;
 
   // [FN:isMaster]
   function isMaster() { return !!(typeof session !== 'undefined' && session && session.master); }
@@ -118,6 +143,26 @@
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
   // [FN:round1]
   function round1(v) { return Math.round(v * 10) / 10; }
+  // [FN:round2]
+  function round2(v) { return Math.round(v * 100) / 100; }
+  // [FN:npcSizeM]
+  function npcSizeM(n) {
+    const v = Number(n && n.size);
+    if (!isFinite(v) || v <= 0) return TOKEN_SIZE_M;
+    return round2(clamp(v, MIN_NPC_SIZE, MAX_NPC_SIZE));
+  }
+  // [FN:fmtSize]
+  function fmtSize(v) {
+    return String(Math.round(v * 100) / 100).replace('.', ',');
+  }
+  // [FN:tokenRadiusWorld]
+  function tokenRadiusWorld(ref) {
+    if (!ref || ref.kind === 'pj') return TOKEN_R_W;
+    const n = state.npcs.find(function (nn) { return nn.id === ref.id; });
+    return n ? GRID * npcSizeM(n) / 2 : TOKEN_R_W;
+  }
+  // [FN:tokenRadiusPx]
+  function tokenRadiusPx(ref) { return tokenRadiusWorld(ref) * cam.z; }
   // [FN:defaultTokenPos]
   function defaultTokenPos(i, n) {
     /* até 3 tokens por linha, centralizados perto da origem (posições iniciais) */
@@ -172,12 +217,15 @@
         if (p && isFinite(p[0]) && isFinite(p[1])) pts.push([round1(Number(p[0])), round1(Number(p[1]))]);
       }
       if (!pts.length) return null;
-      return { k: 'line', c: INK, lw: cleanLw(s.lw), pts: pts };
+      return { k: 'line', c: hexOf(s.c) || INK, lw: cleanLw(s.lw), pts: pts };
     }
     if (s.k === 'rect') {
       if (![s.x, s.y, s.w, s.h].every(function (v) { return isFinite(v); })) return null;
       if (Math.abs(s.w) < 1 || Math.abs(s.h) < 1) return null;
-      return { k: 'rect', c: INK, lw: cleanLw(s.lw), x: round1(Number(s.x)), y: round1(Number(s.y)), w: round1(Number(s.w)), h: round1(Number(s.h)) };
+      const out = { k: 'rect', c: hexOf(s.c) || INK, lw: cleanLw(s.lw), x: round1(Number(s.x)), y: round1(Number(s.y)), w: round1(Number(s.w)), h: round1(Number(s.h)) };
+      const fill = hexOf(s.fill);
+      if (fill) out.fill = fill;
+      return out;
     }
     if (s.k === 'fog') {
       if (![s.x, s.y, s.w, s.h].every(function (v) { return isFinite(v); })) return null;
@@ -190,7 +238,7 @@
       if (typeof s.text !== 'string' || !s.text.trim() || !isFinite(s.x) || !isFinite(s.y)) return null;
       const text = s.text.trim().slice(0, 200);
       if (!text) return null;
-      return { k: 'text', c: INK, text: text, x: round1(Number(s.x)), y: round1(Number(s.y)), fs: TEXT_SIZE };
+      return { k: 'text', c: hexOf(s.c) || INK, text: text, x: round1(Number(s.x)), y: round1(Number(s.y)), fs: TEXT_SIZE };
     }
     return null;
   }
@@ -205,7 +253,8 @@
     if (!text) text = initialOf(name);
     const color = hexOf(n.color) || NPC_PRESETS[0];
     if (!isFinite(n.x) || !isFinite(n.y)) return null;
-    return { id: id, name: name, text: text, color: color, x: round1(Number(n.x)), y: round1(Number(n.y)) };
+    const size = npcSizeM(n);
+    return { id: id, name: name, text: text, color: color, size: size, x: round1(Number(n.x)), y: round1(Number(n.y)) };
   }
   // [FN:cleanState]
   function cleanState(st) {
@@ -325,14 +374,14 @@
     ctx2.stroke();
   }
   // [FN:drawText]
-  function drawText(ctx2, text, x, y) {
+  function drawText(ctx2, text, x, y, color) {
     ctx2.font = '700 ' + TEXT_SIZE + 'px Inter, system-ui, "Segoe UI", Roboto, Arial, sans-serif';
     ctx2.textAlign = 'left'; ctx2.textBaseline = 'top';
     const p = w2s(x, y);
     ctx2.lineJoin = 'round';
     ctx2.lineWidth = 4; ctx2.strokeStyle = 'rgba(255,255,255,.92)';
     ctx2.strokeText(text, p[0], p[1]);
-    ctx2.fillStyle = INK; ctx2.fillText(text, p[0], p[1]);
+    ctx2.fillStyle = color || INK; ctx2.fillText(text, p[0], p[1]);
   }
   // [FN:strokeBox]
   function strokeBox(s) {
@@ -363,16 +412,19 @@
   function drawStrokes() {
     state.strokes.forEach(function (s) {
       if (s.k === 'fog') return;
-      ctx.strokeStyle = INK;
+      const col = s.c || INK;
+      ctx.strokeStyle = col;
       ctx.lineWidth = s.lw || LINE_W;
       if (s.k === 'line') { drawLine(ctx, s.pts); }
       else if (s.k === 'rect') {
         const b = strokeBox(s);
+        if (s.fill) { ctx.fillStyle = s.fill; ctx.fillRect(b.x, b.y, b.w, b.h); }
+        ctx.strokeStyle = col;
         ctx.lineJoin = 'miter';
         ctx.strokeRect(b.x, b.y, b.w, b.h);
       } else if (s.k === 'text') {
         if (!isMaster() && inFogWorld(s.x, s.y)) return;
-        drawText(ctx, s.text, s.x, s.y);
+        drawText(ctx, s.text, s.x, s.y, col);
       }
     });
   }
@@ -452,7 +504,7 @@
       const pos = tokenWorldPos(t);
       if (!pos) return;
       const sp = w2s(pos.x, pos.y);
-      const r = TOKEN_R + 2;
+      const r = tokenRadiusPx(t) + 2;
       any = true;
       if (sp[0] - r < x1) x1 = sp[0] - r;
       if (sp[1] - r < y1) y1 = sp[1] - r;
@@ -475,8 +527,9 @@
       const pos = tokenWorldPos(t);
       if (!pos) return;
       const sp = w2s(pos.x, pos.y);
+      const rad = Math.max(12, tokenRadiusPx(t) + 8);
       ctx.save();
-      ctx.beginPath(); ctx.arc(sp[0], sp[1], TOKEN_R + 8, 0, Math.PI * 2);
+      ctx.beginPath(); ctx.arc(sp[0], sp[1], rad, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(21,101,192,.16)'; ctx.fill();
       ctx.lineWidth = 9; ctx.strokeStyle = 'rgba(21,101,192,.20)'; ctx.stroke();
       ctx.setLineDash([5, 4]);
@@ -572,25 +625,29 @@
     ctx.stroke();
   }
   // [FN:drawOneToken]
-  function drawOneToken(sp, color, label, name) {
+  function drawOneToken(sp, color, label, name, r) {
+    /* r = raio em px de tela; proporcional ao zoom (o token representa 0,8 m por padrão) */
+    const k = r / 16;
     ctx.beginPath();
-    ctx.arc(sp[0], sp[1], TOKEN_R, 0, Math.PI * 2);
+    ctx.arc(sp[0], sp[1], r, 0, Math.PI * 2);
     ctx.fillStyle = color; ctx.fill();
-    ctx.lineWidth = 5; ctx.strokeStyle = '#ffffff'; ctx.stroke();
-    ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
+    ctx.lineWidth = Math.max(1, 5 * k); ctx.strokeStyle = '#ffffff'; ctx.stroke();
+    ctx.lineWidth = Math.max(0.8, 2 * k); ctx.strokeStyle = INK; ctx.stroke();
     const txt = String(label || '?');
-    const fs = txt.length <= 2 ? 15 : txt.length === 3 ? 12 : txt.length === 4 ? 10 : 8.5;
-    ctx.font = '800 ' + fs + 'px Inter, system-ui, "Segoe UI", Roboto, Arial, sans-serif';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = contrastOf(color);
-    ctx.fillText(txt, sp[0], sp[1] + 1, 27);
-    if (name) {
-      ctx.font = '700 10px Inter, system-ui, "Segoe UI", Roboto, Arial, sans-serif';
+    if (r >= 4) {
+      const fsBase = txt.length <= 2 ? 15 : txt.length === 3 ? 12 : txt.length === 4 ? 10 : 8.5;
+      ctx.font = '800 ' + Math.max(1, fsBase * k) + 'px Inter, system-ui, "Segoe UI", Roboto, Arial, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = contrastOf(color);
+      ctx.fillText(txt, sp[0], sp[1] + 1 * k, r * 1.7);
+    }
+    if (name && r >= 7) {
+      ctx.font = '700 ' + Math.max(2, 10 * k) + 'px Inter, system-ui, "Segoe UI", Roboto, Arial, sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-      ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.95)';
-      ctx.strokeText(shortName(name), sp[0], sp[1] + TOKEN_R + 4);
+      ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(1, 3 * k); ctx.strokeStyle = 'rgba(255,255,255,.95)';
+      ctx.strokeText(shortName(name), sp[0], sp[1] + r + 4 * k);
       ctx.fillStyle = INK;
-      ctx.fillText(shortName(name), sp[0], sp[1] + TOKEN_R + 4);
+      ctx.fillText(shortName(name), sp[0], sp[1] + r + 4 * k);
     }
   }
   // [FN:drawTokens]
@@ -601,19 +658,25 @@
       const pos = playerTokenPos(p.id, i, list.length);
       if (!master && inFogWorld(pos.x, pos.y)) return;
       const sp = w2s(pos.x, pos.y);
-      if (sp[0] < -60 || sp[0] > viewW + 60 || sp[1] < -60 || sp[1] > viewH + 60) return;
-      drawOneToken(sp, tokenColor(p.id, i), initialOf(p.name), p.name);
+      const r = TOKEN_R_W * cam.z;
+      const m = r + 70;
+      if (sp[0] < -m || sp[0] > viewW + m || sp[1] < -m || sp[1] > viewH + m) return;
+      drawOneToken(sp, tokenColor(p.id, i), initialOf(p.name), p.name, r);
     });
     state.npcs.forEach(function (n) {
       if (!master && inFogWorld(n.x, n.y)) return;
       const sp = w2s(n.x, n.y);
-      if (sp[0] < -60 || sp[0] > viewW + 60 || sp[1] < -60 || sp[1] > viewH + 60) return;
-      drawOneToken(sp, n.color, n.text || initialOf(n.name), n.name);
+      const r = npcRadiusWorld(n) * cam.z;
+      const m = r + 70;
+      if (sp[0] < -m || sp[0] > viewW + m || sp[1] < -m || sp[1] > viewH + m) return;
+      drawOneToken(sp, n.color, n.text || initialOf(n.name), n.name, r);
     });
   }
+  // [FN:npcRadiusWorld]
+  function npcRadiusWorld(n) { return GRID * npcSizeM(n) / 2; }
   // [FN:drawDrafts]
   function drawDrafts() {
-    ctx.strokeStyle = INK;
+    ctx.strokeStyle = lineColor;
     if (draft) { ctx.lineWidth = lineW; drawLine(ctx, draft.pts); }
     if (lineDraft) {
       ctx.lineWidth = lineW;
@@ -639,9 +702,10 @@
         ctx.restore();
       } else {
         ctx.lineWidth = lineW; ctx.lineJoin = 'miter';
+        ctx.strokeStyle = lineColor;
+        if (rectFill) { ctx.fillStyle = lineColor; ctx.fillRect(b.x, b.y, b.w, b.h); }
+        else { ctx.fillStyle = 'rgba(16,16,16,.08)'; ctx.fillRect(b.x, b.y, b.w, b.h); }
         ctx.strokeRect(b.x, b.y, b.w, b.h);
-        ctx.fillStyle = 'rgba(16,16,16,.08)';
-        ctx.fillRect(b.x, b.y, b.w, b.h);
       }
     }
   }
@@ -742,6 +806,7 @@
     ctx.save(); drawDrafts(); ctx.restore();
     if (lassoDraft) { ctx.save(); drawLasso(); ctx.restore(); }
     if (ruler) { ctx.save(); drawRuler(); ctx.restore(); }
+    drawLasers();
     updateSelTools();
   }
 
@@ -758,16 +823,17 @@
   }
   // [FN:hitToken]
   function hitToken(sx, sy) {
+    const pad = Math.max(5, 5 * cam.z);
     for (let i = state.npcs.length - 1; i >= 0; i--) {
       const n = state.npcs[i];
       const sp = w2s(n.x, n.y);
-      if (Math.hypot(sx - sp[0], sy - sp[1]) <= TOKEN_R + 5) return { kind: 'npc', index: i };
+      if (Math.hypot(sx - sp[0], sy - sp[1]) <= npcRadiusWorld(n) * cam.z + pad) return { kind: 'npc', index: i };
     }
     const list = players();
     for (let i = list.length - 1; i >= 0; i--) {
       const pos = playerTokenPos(list[i].id, i, list.length);
       const sp = w2s(pos.x, pos.y);
-      if (Math.hypot(sx - sp[0], sy - sp[1]) <= TOKEN_R + 5) return { kind: 'pj', id: list[i].id, index: i };
+      if (Math.hypot(sx - sp[0], sy - sp[1]) <= TOKEN_R_W * cam.z + pad) return { kind: 'pj', id: list[i].id, index: i };
     }
     return null;
   }
@@ -825,6 +891,10 @@
         const edges = rectEdgesScreen(s);
         for (let j = 0; j < 4; j++) {
           if (distToSeg(sx, sy, edges[j][0][0], edges[j][0][1], edges[j][1][0], edges[j][1][1]) <= pad) return i;
+        }
+        if (s.fill) {
+          const b = strokeBox(s);
+          if (sx >= b.x && sx <= b.x + b.w && sy >= b.y && sy <= b.y + b.h) return i;
         }
       } else if (s.k === 'text') {
         const b = textBoxScreen(s);
@@ -953,6 +1023,11 @@
     if (s.k === 'rect') {
       const edges = rectEdgesScreen(s);
       for (let j = 0; j < 4; j++) if (segHitsPoly(edges[j][0], edges[j][1], poly)) return true;
+      if (s.fill) {
+        const b = strokeBox(s);
+        const corners = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]];
+        if (pointInPoly(poly[0][0], poly[0][1], corners)) return true;
+      }
       return false;
     }
     if (s.k === 'text') {
@@ -975,9 +1050,10 @@
     if (!poly || poly.length < 3) return false;
     const sp = w2s(t.x, t.y);
     if (pointInPoly(sp[0], sp[1], poly)) return true;
+    const rad = tokenRadiusPx(t) + 3;
     for (let i = 0; i < poly.length; i++) {
       const c = poly[i], d = poly[(i + 1) % poly.length];
-      if (distToSeg(sp[0], sp[1], c[0], c[1], d[0], d[1]) <= TOKEN_R + 3) return true;
+      if (distToSeg(sp[0], sp[1], c[0], c[1], d[0], d[1]) <= rad) return true;
     }
     return false;
   }
@@ -1162,9 +1238,10 @@
         const sides = [
           [[x1, y1], [x2, y1]], [[x2, y1], [x2, y2]], [[x2, y2], [x1, y2]], [[x1, y2], [x1, y1]]
         ];
+        const rc = s.c || INK;
         for (let j = 0; j < 4; j++) {
           if (e[j]) continue;
-          out.push({ k: 'line', c: INK, lw: lw, pts: [[round1(sides[j][0][0]), round1(sides[j][0][1])], [round1(sides[j][1][0]), round1(sides[j][1][1])]] });
+          out.push({ k: 'line', c: rc, lw: lw, pts: [[round1(sides[j][0][0]), round1(sides[j][0][1])], [round1(sides[j][1][0]), round1(sides[j][1][1])]] });
         }
         return;
       }
@@ -1172,15 +1249,16 @@
         const pts = s.pts, n = pts.length;
         if (n === 1) { if (!h.dot) out.push(s); return; }
         const seg = h.seg || [];
+        const lc = s.c || INK;
         let runStart = -1;
         for (let j = 0; j < n - 1; j++) {
           if (!seg[j]) { if (runStart < 0) runStart = j; }
           else if (runStart >= 0) {
-            out.push({ k: 'line', c: INK, lw: lw, pts: pts.slice(runStart, j + 1) });
+            out.push({ k: 'line', c: lc, lw: lw, pts: pts.slice(runStart, j + 1) });
             runStart = -1;
           }
         }
-        if (runStart >= 0) out.push({ k: 'line', c: INK, lw: lw, pts: pts.slice(runStart, n) });
+        if (runStart >= 0) out.push({ k: 'line', c: lc, lw: lw, pts: pts.slice(runStart, n) });
       }
     });
     if (out.length > MAX_STROKES) return false;
@@ -1349,55 +1427,94 @@
   function stopPoll() {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   }
-  // [FN:applyRemoteCam]
-  function applyRemoteCam(v) {
-    if (!v || !isFinite(v.x) || !isFinite(v.y) || !isFinite(v.z)) return false;
-    const nx = Number(v.x), ny = Number(v.y), nz = clamp(Number(v.z), MIN_Z, MAX_Z);
-    if (!isFinite(nx) || !isFinite(ny)) return false;
-    if (isMaster()) {
-      if (Math.abs(cam.x - nx) < 0.01 && Math.abs(cam.y - ny) < 0.01 && Math.abs(cam.z - nz) < 0.0005) return false;
-      cam.x = nx; cam.y = ny; cam.z = nz;
+  // [FN:playerPushViewSample]
+  function playerPushViewSample(v, snap) {
+    const x = Number(v.x), y = Number(v.y), z = clamp(Number(v.z), MIN_Z, MAX_Z);
+    if (!isFinite(x) || !isFinite(y) || !isFinite(z)) return false;
+    const at = Number(v.at) || 0;
+    if (at && viewLastAt && at <= viewLastAt) return false;
+    if (at) viewLastAt = at;
+    const now = performance.now();
+    const last = viewSamples.length ? viewSamples[viewSamples.length - 1] : null;
+    if (last && Math.abs(last.x - x) < 0.001 && Math.abs(last.y - y) < 0.001 && Math.abs(last.z - z) < 0.0001) {
+      if (at) last.at = at;
+      last.recv = now;
+      if (snap) { cam.x = x; cam.y = y; cam.z = z; }
       return true;
     }
-    camTarget = { x: nx, y: ny, z: nz };
-    startFollowAnim();
+    const stamp = at || (last ? last.at + 16 : now);
+    viewSamples.push({ at: stamp, recv: now, x: x, y: y, z: z });
+    if (viewSamples.length > 30) viewSamples.shift();
+    if (snap) { cam.x = x; cam.y = y; cam.z = z; }
     return true;
   }
   // [FN:startFollowAnim]
   function startFollowAnim() {
-    if (followRaf) return;
-    followLastT = 0;
+    if (followRaf || isMaster() || !followMode) return;
     followRaf = requestAnimationFrame(followStep);
   }
   // [FN:stopFollowAnim]
   function stopFollowAnim() {
     if (followRaf) { cancelAnimationFrame(followRaf); followRaf = 0; }
-    followLastT = 0;
   }
   // [FN:followStep]
-  function followStep(ts) {
+  function followStep() {
     followRaf = 0;
-    if (!camTarget || isMaster() || !followMode) { stopFollowAnim(); return; }
-    const t = ts || performance.now();
-    const dt = followLastT ? Math.min(0.05, Math.max(0.001, (t - followLastT) / 1000)) : 0.016;
-    followLastT = t;
-    const k = 1 - Math.exp(-dt * 28);
-    cam.x += (camTarget.x - cam.x) * k;
-    cam.y += (camTarget.y - cam.y) * k;
-    cam.z += (camTarget.z - cam.z) * k;
-    const done = Math.abs(camTarget.x - cam.x) < 0.12 && Math.abs(camTarget.y - cam.y) < 0.12 && Math.abs(camTarget.z - cam.z) < 0.0012;
-    if (done) { cam.x = camTarget.x; cam.y = camTarget.y; cam.z = camTarget.z; }
-    requestDraw();
-    if (!done) followRaf = requestAnimationFrame(followStep);
-    else followLastT = 0;
+    if (isMaster() || !followMode || !viewSamples.length) return;
+    const now = performance.now();
+    const latest = viewSamples[viewSamples.length - 1];
+    /* reproduz a linha do tempo do mestre com pequeno atraso: interpola entre
+       amostras recebidas (60 fps) em vez de saltar a cada pacote */
+    const mt = latest.at + (now - latest.recv) - VIEW_LAG_MS;
+    let px, py, pz;
+    if (mt <= viewSamples[0].at) {
+      px = viewSamples[0].x; py = viewSamples[0].y; pz = viewSamples[0].z;
+    } else if (mt < latest.at) {
+      let i = viewSamples.length - 1;
+      while (i > 0 && viewSamples[i].at > mt) i--;
+      const a = viewSamples[i];
+      const b = viewSamples[Math.min(i + 1, viewSamples.length - 1)];
+      if (b.at > a.at) {
+        const t = clamp((mt - a.at) / (b.at - a.at), 0, 1);
+        px = a.x + (b.x - a.x) * t;
+        py = a.y + (b.y - a.y) * t;
+        pz = a.z + (b.z - a.z) * t;
+      } else { px = a.x; py = a.y; pz = a.z; }
+    } else {
+      /* sem amostra nova há mais que o atraso: avança um pouco com a velocidade
+         recente e volta suave para a última pose (evita travar em redes instáveis) */
+      const ex = mt - latest.at;
+      let vx = 0, vy = 0, vz = 0;
+      const prev = viewSamples.length > 1 ? viewSamples[viewSamples.length - 2] : null;
+      if (prev && latest.at > prev.at && latest.at - prev.at < 500) {
+        const d = latest.at - prev.at;
+        vx = (latest.x - prev.x) / d;
+        vy = (latest.y - prev.y) / d;
+        vz = (latest.z - prev.z) / d;
+      }
+      if (ex < VIEW_EX_MS) {
+        const u = ex / VIEW_EX_MS;
+        const ext = ex * (1 - u) * (1 - u);
+        px = latest.x + vx * ext;
+        py = latest.y + vy * ext;
+        pz = clamp(latest.z + vz * ext, MIN_Z, MAX_Z);
+      } else {
+        px = latest.x; py = latest.y; pz = latest.z;
+      }
+    }
+    if (Math.abs(cam.x - px) > 0.001 || Math.abs(cam.y - py) > 0.001 || Math.abs(cam.z - pz) > 0.0001) {
+      cam.x = px; cam.y = py; cam.z = pz;
+      requestDraw();
+    }
+    followRaf = requestAnimationFrame(followStep);
   }
   // [FN:viewPayload]
   function viewPayload() {
     return {
       follow: !!followMode,
-      x: Math.round(cam.x * 10) / 10,
-      y: Math.round(cam.y * 10) / 10,
-      z: Math.round(cam.z * 1000) / 1000,
+      x: Math.round(cam.x * 100) / 100,
+      y: Math.round(cam.y * 100) / 100,
+      z: Math.round(cam.z * 10000) / 10000,
       at: Date.now()
     };
   }
@@ -1425,7 +1542,7 @@
     if (!force && sig === viewSig) return;
     viewSig = sig;
     if (viewInflight > 0) viewNeedFinal = true;
-    if (!force && viewInflight >= 4) return; // limite de envios simultâneos; o settle manda o mais novo
+    if (!force && viewInflight >= 10) return; // limite de envios simultâneos; o settle manda o mais novo
     sendViewPayload(payload);
   }
   // [FN:scheduleViewPublish]
@@ -1442,7 +1559,7 @@
       viewInit = true;
       if (camOk) {
         followMode = true;
-        applyRemoteCam(v);
+        cam.x = Number(v.x); cam.y = Number(v.y); cam.z = clamp(Number(v.z), MIN_Z, MAX_Z);
         const p = viewPayload();
         viewSig = JSON.stringify([true, p.x, p.y, p.z]);
       }
@@ -1452,16 +1569,21 @@
       return;
     }
     if (camOk) {
-      const at = Number(v.at) || 0;
-      if (at && viewLastAt && at < viewLastAt) return; // evento atrasado (fora de ordem)
-      viewLastAt = at || viewLastAt;
       const was = followMode;
       followMode = true;
-      if (!was) { cancelGesture(); pointers.clear(); updateToolUI(); }
-      applyRemoteCam(v);
+      if (!was) {
+        cancelGesture(); pointers.clear(); updateToolUI();
+        viewSamples = [];
+        viewLastAt = 0;
+        playerPushViewSample(v, true);
+      } else {
+        playerPushViewSample(v, false);
+      }
+      startFollowAnim();
+      if (!was) requestDraw();
     } else if (followMode) {
       followMode = false;
-      camTarget = null;
+      viewSamples = [];
       viewLastAt = 0;
       stopFollowAnim();
       updateToolUI();
@@ -1513,10 +1635,15 @@
     } else {
       startViewFallback();
     }
+    /* rede de segurança: se o stream silenciar, o polling lento corrige a pose */
+    viewSafetyTimer = setInterval(function () {
+      if (document.visibilityState !== 'hidden' && visible) pollView();
+    }, 1200);
   }
   // [FN:stopViewStream]
   function stopViewStream() {
     stopViewFallback();
+    if (viewSafetyTimer) { clearInterval(viewSafetyTimer); viewSafetyTimer = null; }
     if (viewES) { try { viewES.close(); } catch (e) {} viewES = null; }
   }
   // [FN:updateFollowUI]
@@ -1530,11 +1657,288 @@
   function toggleFollowMode() {
     if (!isMaster()) return;
     followMode = !followMode;
-    if (!followMode) { camTarget = null; stopFollowAnim(); }
+    if (!followMode) { viewSamples = []; stopFollowAnim(); }
     updateFollowUI();
     publishViewNow(true);
     try { toast(followMode ? 'Câmera sincronizada.' : 'Câmera livre.', ''); } catch (e) {}
     requestDraw();
+  }
+
+  // [SEC:MAP:LASERS]
+  /* ---------------- Ponteiro laser dos players (/public/lasers/{id}) ---------------- */
+  // [FN:laserColorNow]
+  function laserColorNow() {
+    try {
+      const id = (typeof session !== 'undefined' && session && session.id) || '';
+      return rollColorOf(id, ROLL_DEFAULT_COLOR);
+    } catch (e) { return '#111111'; }
+  }
+  // [FN:laserPublish]
+  function laserPublish(force) {
+    if (!localLaser) return;
+    const entry = localLaser.entry;
+    const now = performance.now();
+    if (!force && now - localLaser.lastPub < LASER_PUB_MS) {
+      if (!laserPubTimer) {
+        laserPubTimer = setTimeout(function () {
+          laserPubTimer = null;
+          laserPublish(false);
+        }, Math.max(8, LASER_PUB_MS - (performance.now() - localLaser.lastPub)));
+      }
+      return;
+    }
+    localLaser.lastPub = now;
+    const payload = {
+      color: entry.color,
+      pts: JSON.stringify(entry.pts),
+      at: Date.now(),
+      done: !!entry.done
+    };
+    const id = localLaser.id;
+    laserSending = true;
+    dbPut(LASER_PATH + '/' + encodeURIComponent(id), payload).catch(function () {}).then(function () {
+      laserSending = false;
+    });
+  }
+  // [FN:laserStart]
+  function laserStart(p, pointerId) {
+    if (isMaster() || !(typeof session !== 'undefined' && session && session.id)) return;
+    const id = session.id;
+    const w = s2w(p.x, p.y);
+    const col = laserColorNow();
+    /* o rastro local fica na tela; o publicado usa o mundo com a câmera do início
+       do gesto (assim arrastar o mapa para andar não encolhe o traço) */
+    const entry = { color: col, pts: [[round1(w[0]), round1(w[1])]], spts: [[p.x, p.y]], local: true, updatedAt: performance.now(), done: false, fadeStart: 0 };
+    lasers.set(id, entry);
+    localLaser = { id: id, entry: entry, pointerId: pointerId, lastX: p.x, lastY: p.y, lastPub: -1e9, cam: { x: cam.x, y: cam.y, z: cam.z } };
+    if (laserPubTimer) { clearTimeout(laserPubTimer); laserPubTimer = null; }
+    laserPublish(true);
+    ensureLaserLoop();
+    requestDraw();
+  }
+  // [FN:laserMove]
+  function laserMove(p) {
+    if (!localLaser) return;
+    const entry = localLaser.entry;
+    if (Math.hypot(p.x - localLaser.lastX, p.y - localLaser.lastY) < 2) return;
+    const c0 = localLaser.cam;
+    const wx = c0.x + (p.x - viewW / 2) / c0.z;
+    const wy = c0.y + (p.y - viewH / 2) / c0.z;
+    localLaser.lastX = p.x; localLaser.lastY = p.y;
+    entry.spts.push([p.x, p.y]);
+    entry.pts.push([round1(wx), round1(wy)]);
+    if (entry.pts.length > LASER_MAX_PTS) { entry.pts.shift(); if (entry.spts.length > LASER_MAX_PTS) entry.spts.shift(); }
+    entry.updatedAt = performance.now();
+    laserPublish(false);
+    requestDraw();
+  }
+  // [FN:laserEnd]
+  function laserEnd() {
+    if (!localLaser) return;
+    const ll = localLaser;
+    localLaser = null;
+    if (laserPubTimer) { clearTimeout(laserPubTimer); laserPubTimer = null; }
+    const entry = ll.entry;
+    if (!entry.done) {
+      entry.done = true;
+      entry.updatedAt = performance.now();
+      entry.fadeStart = entry.updatedAt + 60;
+      const payload = { color: entry.color, pts: JSON.stringify(entry.pts), at: Date.now(), done: true };
+      dbPut(LASER_PATH + '/' + encodeURIComponent(ll.id), payload).catch(function () {});
+    }
+    ensureLaserLoop();
+    requestDraw();
+  }
+  // [FN:laserDropLocal]
+  function laserDropLocal() {
+    if (!localLaser) return;
+    const id = localLaser.id;
+    localLaser = null;
+    if (laserPubTimer) { clearTimeout(laserPubTimer); laserPubTimer = null; }
+    if (lasers.get(id)) lasers.delete(id);
+    dbPut(LASER_PATH + '/' + encodeURIComponent(id), null).catch(function () {});
+  }
+  // [FN:laserAlpha]
+  function laserAlpha(entry, now) {
+    if (entry.local) {
+      if (!entry.done) return 1;
+    } else {
+      if (!entry.done && now - entry.updatedAt <= LASER_FADE_MS) return 1;
+      if (!entry.fadeStart) entry.fadeStart = entry.updatedAt + (entry.done ? 80 : LASER_FADE_MS);
+    }
+    const t = (now - entry.fadeStart) / LASER_FADE_MS;
+    if (t >= 1) return 0;
+    return Math.max(0, 1 - t);
+  }
+  // [FN:laserEnsureLoop]
+  function ensureLaserLoop() {
+    if (laserRaf || !lasers.size) return;
+    laserRaf = requestAnimationFrame(laserStep);
+  }
+  // [FN:laserStep]
+  function laserStep() {
+    laserRaf = 0;
+    if (!lasers.size) return;
+    const now = performance.now();
+    lasers.forEach(function (entry, id) {
+      if (laserAlpha(entry, now) > 0) return;
+      lasers.delete(id);
+      if (entry.local) dbPut(LASER_PATH + '/' + encodeURIComponent(id), null).catch(function () {});
+    });
+    requestDraw();
+    if (lasers.size) laserRaf = requestAnimationFrame(laserStep);
+  }
+  // [FN:applyLaserEntry]
+  function applyLaserEntry(id, v) {
+    if (!id) return;
+    const cur = lasers.get(id);
+    if (cur && cur.local) return; // o próprio traço é desenhado localmente
+    if (!v || typeof v !== 'object') { if (cur) lasers.delete(id); return; }
+    const at = Number(v.at) || 0;
+    if (at && laserSeenAt[id] && at <= laserSeenAt[id]) return;
+    if (at) laserSeenAt[id] = at;
+    let pts = [];
+    try { pts = JSON.parse(v.pts); } catch (e) { pts = []; }
+    if (!Array.isArray(pts) || !pts.length) return;
+    pts = pts.filter(function (pt) { return Array.isArray(pt) && isFinite(pt[0]) && isFinite(pt[1]); })
+      .slice(-LASER_MAX_PTS).map(function (pt) { return [Number(pt[0]), Number(pt[1])]; });
+    if (!pts.length) return;
+    const entry = {
+      color: hexOf(v.color) || '#111111',
+      pts: pts,
+      local: false,
+      updatedAt: performance.now(),
+      done: !!v.done,
+      fadeStart: 0
+    };
+    lasers.set(id, entry);
+    ensureLaserLoop();
+    requestDraw();
+  }
+  // [FN:handleLaserEvent]
+  function handleLaserEvent(raw) {
+    let m;
+    try { m = JSON.parse(raw); } catch (e) { return; }
+    if (!m) return;
+    const path = typeof m.path === 'string' ? m.path : '';
+    if ((path === '/' || path === '') && m.data && typeof m.data === 'object') {
+      Object.keys(m.data).forEach(function (k) { applyLaserEntry(k, m.data[k]); });
+      return;
+    }
+    if (path.charAt(0) === '/') {
+      const parts = path.slice(1).split('/');
+      const id = decodeURIComponent(parts[0] || '');
+      const val = parts.length > 1 ? null : m.data;
+      applyLaserEntry(id, val);
+    }
+  }
+  // [FN:pollLasers]
+  async function pollLasers() {
+    if (laserPolling || !visible) return;
+    laserPolling = true;
+    try {
+      const all = await dbGet(LASER_PATH);
+      if (!visible) { laserPolling = false; return; }
+      if (all && typeof all === 'object') {
+        Object.keys(all).forEach(function (id) {
+          const e = all[id];
+          if (!e || typeof e !== 'object') return;
+          /* no seed inicial/polling aceita a amostra mesmo sem 'at' mais novo */
+          const at = Number(e.at) || 0;
+          if (at && laserSeenAt[id] && at < laserSeenAt[id]) return;
+          applyLaserEntry(id, e);
+        });
+      }
+    } catch (e) { /* rede oscilou */ }
+    laserPolling = false;
+  }
+  // [FN:startLaserFallback]
+  function startLaserFallback() {
+    if (laserFallbackTimer) return;
+    laserFallbackTimer = setInterval(function () {
+      if (document.visibilityState !== 'hidden' && visible) pollLasers();
+    }, 300);
+  }
+  // [FN:stopLaserFallback]
+  function stopLaserFallback() {
+    if (laserFallbackTimer) { clearInterval(laserFallbackTimer); laserFallbackTimer = null; }
+  }
+  // [FN:startLaserStream]
+  function startLaserStream() {
+    stopLaserStream();
+    lasers.clear();
+    laserSeenAt = {};
+    pollLasers();
+    if (typeof EventSource === 'function' && typeof DB_URL === 'string') {
+      try {
+        laserES = new EventSource(DB_URL + LASER_PATH + '.json');
+        laserES.addEventListener('put', function (e) { handleLaserEvent(e.data); });
+        laserES.addEventListener('patch', function (e) { handleLaserEvent(e.data); });
+        laserES.onopen = function () { stopLaserFallback(); };
+        laserES.onerror = function () { startLaserFallback(); };
+      } catch (e) { startLaserFallback(); }
+    } else {
+      startLaserFallback();
+    }
+    laserSafetyTimer = setInterval(function () {
+      if (document.visibilityState !== 'hidden' && visible) pollLasers();
+    }, 1500);
+  }
+  // [FN:stopLaserStream]
+  function stopLaserStream() {
+    stopLaserFallback();
+    if (laserSafetyTimer) { clearInterval(laserSafetyTimer); laserSafetyTimer = null; }
+    if (laserES) { try { laserES.close(); } catch (e) {} laserES = null; }
+    if (laserPubTimer) { clearTimeout(laserPubTimer); laserPubTimer = null; }
+    laserDropLocal();
+    lasers.clear();
+    if (laserRaf) { cancelAnimationFrame(laserRaf); laserRaf = 0; }
+  }
+  // [FN:drawLaserTrail]
+  function drawLaserTrail(sp) {
+    /* rastro sólido em forma de ponta: largo junto da bolinha, afinando até virar ponta */
+    const n = sp.length;
+    if (n < 2) return;
+    const maxW = 4.8;
+    const left = [], right = [];
+    for (let i = 0; i < n; i++) {
+      const p = sp[i];
+      const a = sp[Math.max(0, i - 1)], b = sp[Math.min(n - 1, i + 1)];
+      let dx = b[0] - a[0], dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy);
+      if (len < 0.0001) { dx = 1; dy = 0; } else { dx /= len; dy /= len; }
+      const t = i / (n - 1);
+      const hw = maxW * Math.pow(t, 0.9);
+      const nx = -dy, ny = dx;
+      left.push([p[0] + nx * hw, p[1] + ny * hw]);
+      right.push([p[0] - nx * hw, p[1] - ny * hw]);
+    }
+    ctx.beginPath();
+    ctx.moveTo(left[0][0], left[0][1]);
+    for (let i = 1; i < n; i++) ctx.lineTo(left[i][0], left[i][1]);
+    for (let i = n - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // [FN:drawLasers]
+  function drawLasers() {
+    if (!lasers.size) return;
+    const now = performance.now();
+    ctx.save();
+    lasers.forEach(function (entry) {
+      const alpha = laserAlpha(entry, now);
+      if (alpha <= 0.01 || !entry.pts.length) return;
+      const sp = (entry.local && entry.spts) ? entry.spts : entry.pts.map(function (pt) { return w2s(pt[0], pt[1]); });
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = entry.color;
+      if (sp.length > 1) drawLaserTrail(sp);
+      /* bolinha na ponta (posição atual do cursor) */
+      const head = sp[sp.length - 1];
+      ctx.beginPath();
+      ctx.arc(head[0], head[1], 5.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
   }
 
   // [SEC:MAP:TOOLS]
@@ -1552,8 +1956,92 @@
     const btn = document.getElementById('mapMoreBtn');
     if (!menu) return;
     const open = menu.hidden;
+    if (open) { closeColorPop(); renderCenterPjs(); }
     menu.hidden = !open;
     if (btn) { btn.classList.toggle('on', open); btn.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+  }
+  // [FN:renderCenterPjs]
+  function renderCenterPjs() {
+    const box = document.getElementById('mapCenterPjs');
+    if (!box) return;
+    box.innerHTML = '';
+    const m = isMaster();
+    const all = players();
+    let list = all;
+    if (!m) {
+      const ownId = (typeof session !== 'undefined' && session && session.id) || '';
+      list = all.filter(function (p) { return p.id === ownId; });
+    }
+    if (!list.length) { box.hidden = true; return; }
+    list.forEach(function (p) {
+      const idx = all.findIndex(function (x) { return x.id === p.id; });
+      const col = tokenColor(p.id, idx < 0 ? 0 : idx);
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'map-menu-item map-center-pj'; b.dataset.pjCenter = p.id;
+      b.title = 'Centralizar em ' + p.name; b.setAttribute('aria-label', 'Centralizar em ' + p.name);
+      const dot = document.createElement('span'); dot.className = 'map-pj-dot';
+      dot.textContent = initialOf(p.name); dot.style.background = col; dot.style.color = contrastOf(col);
+      const nm = document.createElement('span'); nm.className = 'map-pj-name'; nm.textContent = p.name;
+      b.append(dot, nm);
+      box.appendChild(b);
+    });
+    box.hidden = false;
+  }
+  // [FN:centerOnPlayer]
+  function centerOnPlayer(id) {
+    if (!isMaster() && followMode) return;
+    const list = players();
+    const idx = list.findIndex(function (p) { return p.id === id; });
+    if (idx < 0) return;
+    const pos = playerTokenPos(id, idx, list.length);
+    cam.x = pos.x; cam.y = pos.y;
+    closeMapMenu();
+    requestDraw();
+  }
+  // [FN:closeColorPop]
+  function closeColorPop() {
+    const pop = document.getElementById('mapColorPop');
+    const btn = document.getElementById('mapColorBtn');
+    if (pop) pop.hidden = true;
+    if (btn) { btn.classList.remove('on'); btn.setAttribute('aria-expanded', 'false'); }
+  }
+  // [FN:toggleColorPop]
+  function toggleColorPop() {
+    const pop = document.getElementById('mapColorPop');
+    const btn = document.getElementById('mapColorBtn');
+    if (!pop || !btn) return;
+    const open = pop.hidden;
+    if (open) closeMapMenu();
+    pop.hidden = !open;
+    if (open && mapColorPicker) mapColorPicker.close();
+    btn.classList.toggle('on', open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+      const wrap = document.getElementById('mapColorWrap');
+      if (wrap && wrap.scrollIntoView) { try { wrap.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {} }
+    }
+  }
+  // [FN:updateColorUI]
+  function updateColorUI() {
+    const dot = document.getElementById('mapColorDot');
+    if (dot) dot.style.background = lineColor;
+    const btn = document.getElementById('mapColorBtn');
+    if (btn) btn.hidden = !(isMaster() && (tool === 'draw' || tool === 'line' || tool === 'rect' || tool === 'text'));
+    const fillBtn = document.getElementById('mapFillToggle');
+    if (fillBtn) {
+      fillBtn.hidden = !(isMaster() && tool === 'rect');
+      fillBtn.classList.toggle('on', !!rectFill);
+      fillBtn.setAttribute('aria-pressed', rectFill ? 'true' : 'false');
+    }
+  }
+  // [FN:setLineColor]
+  function setLineColor(hex) {
+    const c = hexOf(hex);
+    if (!c) return;
+    lineColor = c;
+    updateColorUI();
+    if (mapColorPicker) { mapColorPicker.set(c); mapColorPicker.close(); }
+    requestDraw();
   }
   // [FN:canUseTool]
   function canUseTool(t) {
@@ -1580,6 +2068,9 @@
     });
     const thick = document.getElementById('mapThick');
     if (thick) thick.hidden = !(m && (tool === 'draw' || tool === 'line' || tool === 'rect'));
+    const colorTool = m && (tool === 'draw' || tool === 'line' || tool === 'rect' || tool === 'text');
+    if (!colorTool) closeColorPop();
+    updateColorUI();
     updateHistoryUI();
     if (canvas) {
       canvas.style.cursor = spaceHeld ? 'grab'
@@ -1595,6 +2086,7 @@
   function setTool(t) {
     if (!canUseTool(t)) return;
     closeMapMenu();
+    closeColorPop();
     tool = t;
     eraser = null; lineDraft = null; ruler = null;
     selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
@@ -1651,16 +2143,12 @@
       try { toast('Não consegui salvar a cena.', 'warn'); } catch (e2) {}
     }
   }
-  /* reabre no mapa uma cena salva em JSON (substitui o mapa atual; dá para desfazer) */
-  // [FN:importSceneText]
-  function importSceneText(txt) {
-    if (!isMaster()) return;
+  /* monta a cena do JSON importado sem alterar o mapa ainda */
+  // [FN:parseScenePayload]
+  function parseScenePayload(txt) {
     let o;
     try { o = JSON.parse(txt); } catch (e) { o = null; }
-    if (!o || typeof o !== 'object' || (!Array.isArray(o.strokes) && !Array.isArray(o.npcs) && !o.tokens && !Array.isArray(o.pjs))) {
-      try { toast('Arquivo de cena inválido.', 'warn'); } catch (e) {}
-      return;
-    }
+    if (!o || typeof o !== 'object' || (!Array.isArray(o.strokes) && !Array.isArray(o.npcs) && !o.tokens && !Array.isArray(o.pjs))) return null;
     const known = {};
     players().forEach(function (p) { known[p.id] = true; });
     const incoming = { tokens: {}, npcs: [], strokes: [] };
@@ -1680,29 +2168,80 @@
     if (Array.isArray(o.npcs)) incoming.npcs = o.npcs;
     if (Array.isArray(o.strokes)) incoming.strokes = o.strokes;
     const clean = cleanState(incoming);
-    if (serialize(clean).length > MAX_CHARS) {
-      try { toast('Cena grande demais para o mapa.', 'warn'); } catch (e) {}
+    if (serialize(clean).length > MAX_CHARS) return null;
+    return clean;
+  }
+  /* lê o arquivo e pergunta: adicionar à cena atual ou substituir */
+  // [FN:importSceneText]
+  function importSceneText(txt, name) {
+    if (!isMaster()) return;
+    const clean = parseScenePayload(txt);
+    if (!clean) {
+      try { toast('Arquivo de cena inválido.', 'warn'); } catch (e) {}
       return;
     }
+    pendingImport = { clean: clean, name: name || '' };
+    const nameEl = document.getElementById('mapImportName');
+    if (nameEl) nameEl.textContent = name || 'cena.json';
+    const modal = document.getElementById('mapImportModal');
+    if (modal && typeof openModal === 'function') openModal(modal);
+  }
+  /* aplica a cena importada: 'add' mescla com o mapa atual; 'replace' troca tudo */
+  // [FN:applyImportScene]
+  function applyImportScene(mode) {
+    if (!isMaster() || !pendingImport || !pendingImport.clean) return;
+    const inc = pendingImport.clean;
+    let next = inc;
+    if (mode === 'add') {
+      const merged = { tokens: {}, npcs: [], strokes: [] };
+      Object.keys(state.tokens).forEach(function (id) { merged.tokens[id] = { x: state.tokens[id].x, y: state.tokens[id].y }; });
+      Object.keys(inc.tokens).forEach(function (id) { merged.tokens[id] = { x: inc.tokens[id].x, y: inc.tokens[id].y }; });
+      state.npcs.forEach(function (n) { merged.npcs.push(JSON.parse(JSON.stringify(n))); });
+      const used = {};
+      merged.npcs.forEach(function (n) { used[n.id] = true; });
+      inc.npcs.forEach(function (n) {
+        const cp = JSON.parse(JSON.stringify(n));
+        if (used[cp.id]) {
+          let id = '';
+          do { id = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); } while (used[id]);
+          cp.id = id;
+        }
+        used[cp.id] = true;
+        merged.npcs.push(cp);
+      });
+      merged.strokes = state.strokes.concat(inc.strokes.map(function (s) { return JSON.parse(JSON.stringify(s)); }));
+      if (!fitsLimit(merged)) {
+        try { toast('Limite do mapa atingido — não dá para adicionar essa cena.', 'warn'); } catch (e) {}
+        return;
+      }
+      next = merged;
+    }
     pushUndo(serialize(state));
-    state = clean;
+    state = cleanState(next);
     draft = null; lineDraft = null; rectDraft = null; tokenDrag = null; eraser = null; ruler = null;
     selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
     renderNpcList(); renderNpcExisting();
     updateHistoryUI();
     draw();
     saveMap();
-    try { toast('Cena importada.', ''); } catch (e) {}
+    try { toast(mode === 'add' ? 'Cena adicionada.' : 'Cena importada.', ''); } catch (e) {}
+  }
+  // [FN:closeImportModal]
+  function closeImportModal() {
+    const modal = document.getElementById('mapImportModal');
+    if (modal) modal.hidden = true;
+    pendingImport = null;
   }
   // [FN:readSceneFile]
   function readSceneFile(file) {
     if (!file) return;
+    const name = file.name || 'cena.json';
     if (typeof file.text === 'function') {
-      file.text().then(importSceneText).catch(function () { try { toast('Não consegui ler o arquivo.', 'warn'); } catch (e) {} });
+      file.text().then(function (txt) { importSceneText(txt, name); }).catch(function () { try { toast('Não consegui ler o arquivo.', 'warn'); } catch (e) {} });
     } else {
       try {
         const fr = new FileReader();
-        fr.onload = function () { importSceneText(String(fr.result || '')); };
+        fr.onload = function () { importSceneText(String(fr.result || ''), name); };
         fr.onerror = function () { try { toast('Não consegui ler o arquivo.', 'warn'); } catch (e) {} };
         fr.readAsText(file);
       } catch (e) { try { toast('Não consegui ler o arquivo.', 'warn'); } catch (e2) {} }
@@ -1718,6 +2257,14 @@
   }
   // [FN:npcColorInput]
   function npcColorInput() { return document.getElementById('mapNpcColor'); }
+  // [FN:npcSizeInput]
+  function npcSizeInput() { return document.getElementById('mapNpcSize'); }
+  // [FN:npcSizeFromForm]
+  function npcSizeFromForm() {
+    const el = npcSizeInput();
+    const v = Number(el && el.value);
+    return isFinite(v) && v > 0 ? round2(clamp(v, MIN_NPC_SIZE, MAX_NPC_SIZE)) : TOKEN_SIZE_M;
+  }
   // [FN:updateNpcPreview]
   function updateNpcPreview() {
     const chip = document.getElementById('mapNpcPreview');
@@ -1727,20 +2274,22 @@
     const colEl = npcColorInput();
     const label = ((textEl && textEl.value) || '').trim().slice(0, 6) || initialOf(nameEl ? nameEl.value : '');
     const color = hexOf(colEl && colEl.value) || NPC_PRESETS[0];
+    const size = npcSizeFromForm();
+    const px = Math.round(clamp(46 * size / TOKEN_SIZE_M, 24, 88));
     chip.textContent = label;
+    chip.style.width = px + 'px';
+    chip.style.height = px + 'px';
     chip.style.background = color;
     chip.style.color = contrastOf(color);
-    chip.style.fontSize = label.length <= 2 ? '16px' : label.length === 3 ? '12px' : label.length === 4 ? '10px' : '8.5px';
+    const fs = label.length <= 2 ? px * 0.348 : label.length === 3 ? px * 0.26 : label.length === 4 ? px * 0.217 : px * 0.185;
+    chip.style.fontSize = Math.max(8, Math.round(fs)) + 'px';
   }
   // [FN:paintNpcColor]
   function paintNpcColor(color) {
     const col = hexOf(color) || NPC_PRESETS[0];
     const inp = npcColorInput();
     if (inp && hexOf(inp.value) !== col) inp.value = col;
-    const box = document.getElementById('mapNpcPresets');
-    if (box) Array.prototype.forEach.call(box.querySelectorAll('.rc-swatch'), function (b) {
-      b.classList.toggle('on', b.dataset.color === col);
-    });
+    if (npcPicker) { npcPicker.set(col); npcPicker.close(); }
     updateNpcPreview();
   }
   // [FN:findFreeSpot]
@@ -1806,7 +2355,7 @@
       chip.textContent = n.text; chip.style.background = n.color; chip.style.color = contrastOf(n.color);
       const meta = document.createElement('div'); meta.className = 'map-npc-meta';
       const b = document.createElement('b'); b.textContent = n.name;
-      const sm = document.createElement('small'); sm.textContent = n.text;
+      const sm = document.createElement('small'); sm.textContent = n.text + ' · ' + fmtSize(npcSizeM(n)) + ' m';
       meta.append(b, sm);
       const ed = document.createElement('button'); ed.type = 'button'; ed.className = 'map-npc-btn'; ed.dataset.npcEdit = n.id;
       ed.title = 'Editar NPC'; ed.setAttribute('aria-label', 'Editar NPC ' + n.name); ed.innerHTML = pencil;
@@ -1824,6 +2373,7 @@
     if (nameEl) { nameEl.value = ''; nameEl.readOnly = false; }
     if (textEl) textEl.value = '';
     if (sel) { sel.disabled = !sel.querySelector('option[value]:not([value=""])'); sel.value = ''; }
+    const sizeEl = npcSizeInput(); if (sizeEl) sizeEl.value = String(TOKEN_SIZE_M);
     const def = NPC_PRESETS[state.npcs.length % NPC_PRESETS.length];
     paintNpcColor(def);
     const btn = document.getElementById('mapNpcSave'); if (btn) btn.textContent = 'Adicionar ao mapa';
@@ -1838,6 +2388,7 @@
     const nameEl = document.getElementById('mapNpcName'), textEl = document.getElementById('mapNpcText');
     if (nameEl) { nameEl.value = n.name; nameEl.readOnly = false; }
     if (textEl) textEl.value = n.text;
+    const sizeEl = npcSizeInput(); if (sizeEl) sizeEl.value = String(npcSizeM(n));
     paintNpcColor(n.color);
     const btn = document.getElementById('mapNpcSave'); if (btn) btn.textContent = 'Salvar alterações';
     const cancel = document.getElementById('mapNpcCancelEdit'); if (cancel) cancel.hidden = false;
@@ -1868,13 +2419,14 @@
     const textRaw = ((textEl && textEl.value) || '').trim().slice(0, 6);
     const text = textRaw || initialOf(name);
     const color = hexOf(colEl && colEl.value) || NPC_PRESETS[0];
+    const size = npcSizeFromForm();
     const snap = serialize(state);
     if (npcEditId) {
       const n = state.npcs.find(function (x) { return x.id === npcEditId; });
       if (!n) { resetNpcForm(); return; }
-      if (n.name === name && n.text === text && n.color === color) { resetNpcForm(); return; }
+      if (n.name === name && n.text === text && n.color === color && npcSizeM(n) === size) { resetNpcForm(); return; }
       pushUndo(snap);
-      n.name = name; n.text = text; n.color = color;
+      n.name = name; n.text = text; n.color = color; n.size = size;
     } else {
       let id = '';
       if (npcSourceId) {
@@ -1888,7 +2440,7 @@
         while (state.npcs.some(function (x) { return x.id === id; }));
       }
       const pos = findFreeSpot();
-      const cand = { tokens: state.tokens, npcs: state.npcs.concat([{ id: id, name: name, text: text, color: color, x: round1(pos.x), y: round1(pos.y) }]), strokes: state.strokes };
+      const cand = { tokens: state.tokens, npcs: state.npcs.concat([{ id: id, name: name, text: text, color: color, size: size, x: round1(pos.x), y: round1(pos.y) }]), strokes: state.strokes };
       if (!fitsLimit(cand)) {
         try { toast('Limite do mapa atingido.', 'warn'); } catch (e) {}
         return;
@@ -1917,19 +2469,19 @@
     const closeBtn = document.getElementById('mapNpcClose');
     if (closeBtn) closeBtn.addEventListener('click', function () { modal.hidden = true; });
     modal.addEventListener('click', function (e) { if (e.target === modal) modal.hidden = true; });
-    const presets = document.getElementById('mapNpcPresets');
-    if (presets) {
-      NPC_PRESETS.forEach(function (c) {
-        const b = document.createElement('button');
-        b.type = 'button'; b.className = 'rc-swatch'; b.dataset.color = c; b.style.background = c;
-        b.setAttribute('aria-label', 'Cor ' + c); b.title = 'Cor ' + c;
-        b.addEventListener('click', function () { paintNpcColor(c); });
-        presets.appendChild(b);
+    if (!npcPicker && typeof MPColorPicker === 'function') {
+      const host = document.getElementById('mapNpcPicker');
+      if (host) npcPicker = MPColorPicker(host, {
+        initial: (npcColorInput() && npcColorInput().value) || NPC_PRESETS[0],
+        presets: NPC_PRESETS,
+        onChange: function (hex) {
+          const inp = npcColorInput();
+          if (inp) inp.value = hex;
+          updateNpcPreview();
+        }
       });
     }
-    const colInp = npcColorInput();
-    if (colInp) colInp.addEventListener('input', function () { paintNpcColor(colInp.value); });
-    ['mapNpcName', 'mapNpcText'].forEach(function (id) {
+    ['mapNpcName', 'mapNpcText', 'mapNpcSize'].forEach(function (id) {
       const el = document.getElementById(id);
       if (el) el.addEventListener('input', updateNpcPreview);
     });
@@ -1943,6 +2495,7 @@
       npcSourceId = id; npcEditId = null;
       if (nameEl) { nameEl.value = npc.name || ''; nameEl.readOnly = true; }
       if (textEl) textEl.value = initialOf(npc.name);
+      const sizeEl = npcSizeInput(); if (sizeEl) sizeEl.value = String(TOKEN_SIZE_M);
       paintNpcColor(NPC_PRESETS[(state.npcs.length + 3) % NPC_PRESETS.length]);
       const btn = document.getElementById('mapNpcSave'); if (btn) btn.textContent = 'Adicionar ao mapa';
       const cancel = document.getElementById('mapNpcCancelEdit'); if (cancel) cancel.hidden = true;
@@ -1964,6 +2517,7 @@
   /* ---------------- Gestos ---------------- */
   // [FN:cancelGesture]
   function cancelGesture() {
+    if (localLaser) laserEnd();
     if (gesture === 'selmove' && selDrag) {
       restoreSelDrag(selDrag);
       draw();
@@ -2015,7 +2569,9 @@
     try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
     pointers.set(e.pointerId, p);
     e.preventDefault();
+    if (pointers.size === 1 && !isMaster()) laserStart(p, e.pointerId);
     if (pointers.size === 2) {
+      laserEnd();
       if (!isMaster() && followMode) return;
       cancelGesture();
       startPinch();
@@ -2137,7 +2693,9 @@
     if (!pointers.has(e.pointerId)) return;
     const p = localPt(e);
     pointers.set(e.pointerId, p);
+    if (localLaser && localLaser.pointerId === e.pointerId) laserMove(p);
     if (pointers.size >= 2) {
+      laserEnd();
       if (!isMaster() && followMode) return;
       if (gesture !== 'pinch') { cancelGesture(); startPinch(); }
       updatePinch();
@@ -2232,6 +2790,7 @@
     const p = localPt(e);
     try { canvas.releasePointerCapture(e.pointerId); } catch (err) {}
     pointers.delete(e.pointerId);
+    if (localLaser && localLaser.pointerId === e.pointerId) laserEnd();
     if (pointers.size >= 2) {
       if (gesture !== 'pinch') { cancelGesture(); startPinch(); }
       return;
@@ -2294,7 +2853,7 @@
       const distPx = Math.hypot((d.x2 - d.x1) * cam.z, (d.y2 - d.y1) * cam.z);
       if (distPx >= 4) {
         draw();
-        addStroke({ k: 'line', c: INK, lw: lineW, pts: [[round1(d.x1), round1(d.y1)], [round1(d.x2), round1(d.y2)]] });
+        addStroke({ k: 'line', c: lineColor, lw: lineW, pts: [[round1(d.x1), round1(d.y1)], [round1(d.x2), round1(d.y2)]] });
       } else {
         draw();
       }
@@ -2329,7 +2888,7 @@
         const w = s2w(p.x, p.y);
         const txt = window.prompt('Texto no mapa:');
         if (txt && txt.trim()) {
-          addStroke({ k: 'text', c: INK, text: txt.trim().slice(0, 200), x: round1(w[0]), y: round1(w[1]), fs: TEXT_SIZE });
+          addStroke({ k: 'text', c: lineColor, text: txt.trim().slice(0, 200), x: round1(w[0]), y: round1(w[1]), fs: TEXT_SIZE });
         }
       }
       return;
@@ -2343,7 +2902,7 @@
       if (Math.hypot(px - draft.lx, py - draft.ly) >= 1.2) {
         draft.pts.push([round1(draft.sx), round1(draft.sy)]);
       }
-      const stroke = { k: 'line', c: INK, lw: lineW, pts: draft.pts };
+      const stroke = { k: 'line', c: lineColor, lw: lineW, pts: draft.pts };
       draft = null; gesture = null;
       draw();
       addStroke(stroke);
@@ -2360,7 +2919,11 @@
         draw();
         if (kind === 'fog') addStroke({ k: 'fog', x: round1(x), y: round1(y), w: round1(w), h: round1(h) });
         else if (kind === 'unfog') applyUnfog({ x: round1(x), y: round1(y), w: round1(w), h: round1(h) });
-        else addStroke({ k: 'rect', c: INK, lw: lineW, x: round1(x), y: round1(y), w: round1(w), h: round1(h) });
+        else {
+          const rs = { k: 'rect', c: lineColor, lw: lineW, x: round1(x), y: round1(y), w: round1(w), h: round1(h) };
+          if (rectFill) rs.fill = lineColor;
+          addStroke(rs);
+        }
       } else {
         draw();
       }
@@ -2391,6 +2954,7 @@
     if (!pointers.has(e.pointerId)) return;
     try { canvas.releasePointerCapture(e.pointerId); } catch (err) {}
     pointers.delete(e.pointerId);
+    if (localLaser && localLaser.pointerId === e.pointerId) laserEnd();
     if (pointers.size === 0) { cancelGesture(); updateToolUI(); requestDraw(); }
   }
 
@@ -2516,6 +3080,9 @@
     if (bar) {
       bar.addEventListener('click', function (e) {
         if (e.target.closest && e.target.closest('#mapMoreBtn')) { toggleMapMenu(); return; }
+        if (e.target.closest && e.target.closest('#mapColorBtn')) { toggleColorPop(); return; }
+        const pjBtn = e.target.closest && e.target.closest('[data-pj-center]');
+        if (pjBtn) { centerOnPlayer(pjBtn.dataset.pjCenter); return; }
         closeMapMenu();
         if (e.target.closest && e.target.closest('#mapFollowBtn')) { toggleFollowMode(); return; }
         if (e.target.closest && e.target.closest('#mapNpcBtn')) { openNpcModal(); return; }
@@ -2536,7 +3103,41 @@
         if (e.target.closest && e.target.closest('#mapCenter')) { centerMap(); }
       });
     }
+    const fillBtn = document.getElementById('mapFillToggle');
+    if (fillBtn) fillBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      rectFill = !rectFill;
+      updateColorUI();
+      requestDraw();
+    });
+    if (typeof MPColorPicker === 'function') {
+      const host = document.getElementById('mapColorPicker');
+      if (host) mapColorPicker = MPColorPicker(host, {
+        initial: lineColor,
+        presets: DRAW_PRESETS,
+        onChange: function (hex) {
+          const c = hexOf(hex);
+          if (!c) return;
+          lineColor = c;
+          updateColorUI();
+          requestDraw();
+        }
+      });
+    }
+    const importAdd = document.getElementById('mapImportAdd');
+    if (importAdd) importAdd.addEventListener('click', function () { applyImportScene('add'); closeImportModal(); });
+    const importRep = document.getElementById('mapImportReplace');
+    if (importRep) importRep.addEventListener('click', function () { applyImportScene('replace'); closeImportModal(); });
+    ['mapImportClose', 'mapImportCancel'].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('click', closeImportModal);
+    });
+    const importModal = document.getElementById('mapImportModal');
+    if (importModal) importModal.addEventListener('click', function (e) { if (e.target === importModal) closeImportModal(); });
     document.addEventListener('click', function (e) {
+      const cw = document.getElementById('mapColorWrap');
+      const pop = document.getElementById('mapColorPop');
+      if (pop && !pop.hidden && cw && !cw.contains(e.target)) closeColorPop();
       const menu = document.getElementById('mapMenu');
       if (!menu || menu.hidden) return;
       if (e.target.closest && e.target.closest('.map-more-wrap')) return;
@@ -2583,6 +3184,7 @@
     requestAnimationFrame(function () { fitStage(); resizeCanvas(); pollMap(true); });
     startPoll();
     startViewStream();
+    startLaserStream();
   }
   // [FN:leave]
   function leave() {
@@ -2594,7 +3196,6 @@
     if (viewPubTimer) { clearTimeout(viewPubTimer); viewPubTimer = null; }
     viewInit = false;
     viewLastAt = 0;
-    camTarget = null;
     stopFollowAnim();
     visible = false;
     spaceHeld = false;
@@ -2604,6 +3205,7 @@
     pointers.clear();
     stopPoll();
     stopViewStream();
+    stopLaserStream();
     selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
     updateHistoryUI();
     updateSelTools();

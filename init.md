@@ -18,7 +18,7 @@ Senha do mestre: `mestre123`.
 - `css/` — CSS dividido por área, carregado nesta ordem:
   `base.css`, `sheet.css`, `inventory.css`, `overlays.css`, `responsive.css`, `map.css`, `print.css`, `gate.css`.
 - `js/` — JS dividido por área, carregado nesta ordem:
-  `map.js`, `core.js`, `sheet.js`, `stunts.js`, `inventory.js`, `view.js`, `ui.js`, `rolls.js`, `data.js`, `wire.js`, `cloud.js`, `gate.js`, `init.js`.
+  `map.js`, `colorwheel.js`, `core.js`, `sheet.js`, `stunts.js`, `inventory.js`, `view.js`, `ui.js`, `rolls.js`, `data.js`, `wire.js`, `cloud.js`, `gate.js`, `init.js`.
   Todos usam o mesmo escopo global (scripts clássicos); não reordenar sem conferir dependências de carga.
 - `dice/` — estilo e script do rolador visual (`css-dice-roller.js`, `style.css`).
 - `sw.js` — service worker network-first; `CACHE` e `PAGES` precisam listar todo CSS/JS novo.
@@ -35,8 +35,8 @@ Senha do mestre: `mestre123`.
 
 ## Decisões
 
-- Dados na nuvem: `/rolls` (pool, últimas 20, expiram em 15 min), `/public/rollColors`, `/public/map` (`{v,at,data}` JSON do mapa), `/public/mapView` (`{follow,x,y,z,at}` câmera sincronizada do mestre; players recebem por EventSource streaming com fallback de polling 350 ms e interpolam a câmera), `/revs`/`/blobs` (fichas criptografadas), `/meta`.
-- Regras RTDB de `/public` incluem validação de `map` e `mapView`; `/rolls` exige `groups`.
-- Mapa: estado `{tokens:{playerId:{x,y}}, npcs:[...], strokes:[...]}`; seleção livre do mestre pega traços e tokens (PJ/NPC) e move em conjunto. Área escondida dos players é um traço `{k:'fog',x,y,w,h}` em `strokes` (mestre vê translúcido; players, bloco cinza opaco e sem tokens/textos ancorados dentro). A ferramenta Desfog (`unfog`, tecla U) recorta o fog com um retângulo, dividindo-o em até 4 retângulos restantes. Zoom 0.1–3; atalhos em `onKeyDown` (map.js) e `wireShortcuts` (init.js).
+- Dados na nuvem: `/rolls` (pool, últimas 20, expiram em 15 min), `/public/rollColors`, `/public/map` (`{v,at,data}` JSON do mapa), `/public/mapView` (`{follow,x,y,z,at}` câmera sincronizada: mestre publica a ~30 Hz, players reproduzem por interpolação com ~80 ms de atraso, EventSource + fallback de polling 350 ms), `/public/lasers/{id}` (`{color,pts,at,done}` rastro laser temporário dos players, some sozinho ~550 ms após soltar), `/revs`/`/blobs` (fichas criptografadas), `/meta`.
+- Regras RTDB de `/public` incluem validação de `map`, `mapView` e `lasers`; `/rolls` exige `groups`.
+- Mapa: estado `{tokens:{playerId:{x,y}}, npcs:[{id,name,text,color,size,x,y}], strokes:[...]}`; seleção livre do mestre pega traços e tokens (PJ/NPC) e move em conjunto. Tokens têm diâmetro `0.8 m` em unidades de mundo (PJ) e `size` em metros para NPCs (0,2–8 m, padrão 0,8), escalando com o zoom. Traços `line`/`rect`/`text` guardam cor `c`; `rect` pode ter `fill` (mesma cor do traço quando “Preencher retângulo” está ativo). Área escondida dos players é um traço `{k:'fog',x,y,w,h}` em `strokes` (mestre vê translúcido; players, bloco cinza opaco e sem tokens/textos ancorados dentro). A ferramenta Desfog (`unfog`, tecla U) recorta o fog com um retângulo, dividindo-o em até 4 retângulos restantes. Importar JSON pergunta Adicionar (mescla traços/NPCs/tokens) ou Substituir. Seletor de cor reutilizável em `js/colorwheel.js` (`MPColorPicker`): presets em grade + 15ª peça RGB que abre/fecha o quadrado de saturação/brilho + barra de matiz + hex; usado na cor do nome (rolagens), no NPC e no traço. Zoom 0.1–3; atalhos em `onKeyDown` (map.js) e `wireShortcuts` (init.js).
 - Façanhas: `{label,text,cool,cd}`; `cool` = turnos de recarga, `cd` = contagem ativa (0 = pronta).
 - Testes de UI/CDP devem neutralizar salvamento quando forem só visuais (`clearInterval(pollTimer); scheduleSave=function(){}; cloudSave=function(){};`) e restaurar dados reais ao fim (ex.: `/public/map`).
