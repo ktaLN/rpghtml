@@ -15,6 +15,9 @@
   const MAX_CHARS = 360000;
   const MAX_STROKES = 700;
   const MAX_NPCS = 80;
+  const MAX_LAYERS = 24;
+  const MIN_FS = 6, MAX_FS = 200;
+  const BASE_LAYER_NAME = 'Mapa (base)';
   const TOKEN_SIZE_M = 0.8;              // diâmetro padrão do token em metros (1 quadrado = 1 m)
   const TOKEN_R_W = GRID * TOKEN_SIZE_M / 2; // raio em unidades de mundo (não muda com o zoom)
   const MIN_NPC_SIZE = 0.2, MAX_NPC_SIZE = 8;
@@ -30,7 +33,11 @@
   let stage, canvas, ctx;
   let viewW = 0, viewH = 0, dpr = 1;
   const cam = { x: 0, y: 0, z: 1 };
-  let state = { tokens: {}, npcs: [], strokes: [] };
+  function newLayerId() { return 'L' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function blankLayer(name) { return { id: newLayerId(), name: name || BASE_LAYER_NAME, visible: true, strokes: [] }; }
+  let state = { tokens: {}, npcs: [], layers: [blankLayer(BASE_LAYER_NAME)], fog: [] };
+  let activeLayerId = state.layers[0].id;
+  let layerXf = null; // transformação da camada ativa: { mode:'move'|'resize'|'rotate', orig, ... }
   let stateAt = 0;
   let loaded = false;
   let visible = false;
@@ -198,6 +205,46 @@
     const r = canvas.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
+  // [FN:rotatePt]
+  function rotatePt(px, py, cx, cy, a) {
+    if (!a) return [px, py];
+    const c = Math.cos(a), s = Math.sin(a), dx = px - cx, dy = py - cy;
+    return [cx + dx * c - dy * s, cy + dx * s + dy * c];
+  }
+  // [FN:normRot]
+  function normRot(a) {
+    let r = Number(a);
+    if (!isFinite(r)) return 0;
+    r = r % (Math.PI * 2);
+    if (r > Math.PI) r -= Math.PI * 2;
+    if (r <= -Math.PI) r += Math.PI * 2;
+    return Math.round(r * 10000) / 10000;
+  }
+  // [FN:layerById]
+  function layerById(id) {
+    if (!state.layers) return null;
+    for (let i = 0; i < state.layers.length; i++) if (state.layers[i].id === id) return state.layers[i];
+    return null;
+  }
+  // [FN:activeLayer]
+  function activeLayer() {
+    if (!Array.isArray(state.layers) || !state.layers.length) state.layers = [blankLayer(BASE_LAYER_NAME)];
+    let lay = layerById(activeLayerId);
+    if (!lay) { lay = state.layers[state.layers.length - 1]; activeLayerId = lay.id; }
+    return lay;
+  }
+  /* traços da camada ativa que podem ser vistos/editados (camada escondida não entra) */
+  // [FN:activeStrokes]
+  function activeStrokes() {
+    const lay = activeLayer();
+    return lay && lay.visible !== false ? lay.strokes : [];
+  }
+  // [FN:countStrokes]
+  function countStrokes(st) {
+    let n = (st && Array.isArray(st.fog)) ? st.fog.length : 0;
+    ((st && st.layers) || []).forEach(function (l) { n += (l && l.strokes ? l.strokes.length : 0); });
+    return n;
+  }
 
   // [SEC:MAP:SERIALIZE]
   /* ---------------- Saneamento / serialização ---------------- */
@@ -225,6 +272,7 @@
       const out = { k: 'rect', c: hexOf(s.c) || INK, lw: cleanLw(s.lw), x: round1(Number(s.x)), y: round1(Number(s.y)), w: round1(Number(s.w)), h: round1(Number(s.h)) };
       const fill = hexOf(s.fill);
       if (fill) out.fill = fill;
+      if (isFinite(s.rot) && Math.abs(Number(s.rot)) > 0.0001) out.rot = normRot(s.rot);
       return out;
     }
     if (s.k === 'fog') {
@@ -238,7 +286,11 @@
       if (typeof s.text !== 'string' || !s.text.trim() || !isFinite(s.x) || !isFinite(s.y)) return null;
       const text = s.text.trim().slice(0, 200);
       if (!text) return null;
-      return { k: 'text', c: hexOf(s.c) || INK, text: text, x: round1(Number(s.x)), y: round1(Number(s.y)), fs: TEXT_SIZE };
+      const fsv = Number(s.fs);
+      const fs = isFinite(fsv) && fsv > 0 ? round1(clamp(fsv, MIN_FS, MAX_FS)) : TEXT_SIZE;
+      const out = { k: 'text', c: hexOf(s.c) || INK, text: text, x: round1(Number(s.x)), y: round1(Number(s.y)), fs: fs };
+      if (isFinite(s.rot) && Math.abs(Number(s.rot)) > 0.0001) out.rot = normRot(s.rot);
+      return out;
     }
     return null;
   }
@@ -258,7 +310,7 @@
   }
   // [FN:cleanState]
   function cleanState(st) {
-    const out = { tokens: {}, npcs: [], strokes: [] };
+    const out = { tokens: {}, npcs: [], layers: [], fog: [] };
     const tk = st && st.tokens && typeof st.tokens === 'object' ? st.tokens : {};
     Object.keys(tk).forEach(function (id) {
       const t = tk[id];
@@ -267,16 +319,57 @@
       }
     });
     const npcs = st && Array.isArray(st.npcs) ? st.npcs : [];
-    const seen = {};
+    const seenNpc = {};
     for (let i = 0; i < npcs.length && out.npcs.length < MAX_NPCS; i++) {
       const n = cleanNpc(npcs[i]);
-      if (n && !seen[n.id]) { seen[n.id] = true; out.npcs.push(n); }
+      if (n && !seenNpc[n.id]) { seenNpc[n.id] = true; out.npcs.push(n); }
     }
-    const arr = st && Array.isArray(st.strokes) ? st.strokes : [];
-    for (let i = 0; i < arr.length && out.strokes.length < MAX_STROKES; i++) {
-      const c = cleanStroke(arr[i]);
-      if (c) out.strokes.push(c);
+    let total = 0;
+    if (st && Array.isArray(st.fog)) {
+      for (let i = 0; i < st.fog.length && total < MAX_STROKES; i++) {
+        const c = cleanStroke(st.fog[i]);
+        if (c && c.k === 'fog') { out.fog.push(c); total++; }
+      }
     }
+    const usedIds = {};
+    const uniqueId = function (raw, idx) {
+      let id = typeof raw === 'string' ? raw.trim().slice(0, 80) : '';
+      if (!id) id = idx === 0 ? 'base' : ('l' + idx);
+      let base = id, k = 2;
+      while (usedIds[id]) { id = base.slice(0, 74) + '-' + k; k++; }
+      usedIds[id] = true;
+      return id;
+    };
+    const layerName = function (v, idx) {
+      let s = typeof v === 'string' ? v.trim().slice(0, 40) : '';
+      if (!s) s = idx === 0 ? BASE_LAYER_NAME : ('Camada ' + (idx + 1));
+      return s;
+    };
+    const pushArr = function (lay, arr) {
+      if (!Array.isArray(arr)) return;
+      for (let i = 0; i < arr.length && total < MAX_STROKES; i++) {
+        const c = cleanStroke(arr[i]);
+        if (!c) continue;
+        if (c.k === 'fog') { out.fog.push(c); total++; continue; }
+        lay.strokes.push(c); total++;
+      }
+    };
+    if (st && Array.isArray(st.layers) && st.layers.length) {
+      for (let li = 0; li < st.layers.length && out.layers.length < MAX_LAYERS; li++) {
+        const raw = st.layers[li];
+        if (!raw || typeof raw !== 'object') continue;
+        const idx = out.layers.length;
+        const lay = { id: uniqueId(raw.id, idx), name: layerName(raw.name, idx), visible: raw.visible !== false, strokes: [] };
+        pushArr(lay, raw.strokes);
+        out.layers.push(lay);
+      }
+    } else if (st && Array.isArray(st.strokes)) {
+      /* formato antigo: todos os traços viram a camada "Mapa (base)" (fog fica fora) */
+      const lay = { id: uniqueId('base', 0), name: BASE_LAYER_NAME, visible: true, strokes: [] };
+      pushArr(lay, st.strokes);
+      out.layers.push(lay);
+    }
+    if (!out.layers.length) out.layers.push({ id: uniqueId('base', 0), name: BASE_LAYER_NAME, visible: true, strokes: [] });
     return out;
   }
   // [FN:parseData]
@@ -373,59 +466,133 @@
     ctx2.lineTo(last[0], last[1]);
     ctx2.stroke();
   }
+  // [FN:textFontSize]
+  function textFontSize(s) {
+    const v = Number(s && s.fs);
+    return isFinite(v) && v > 0 ? clamp(v, MIN_FS, MAX_FS) : TEXT_SIZE;
+  }
+  // [FN:textFontCss]
+  function textFontCss(fs) {
+    return '700 ' + fs + 'px Inter, system-ui, "Segoe UI", Roboto, Arial, sans-serif';
+  }
   // [FN:drawText]
-  function drawText(ctx2, text, x, y, color) {
-    ctx2.font = '700 ' + TEXT_SIZE + 'px Inter, system-ui, "Segoe UI", Roboto, Arial, sans-serif';
+  function drawText(ctx2, text, x, y, color, fs, rot) {
+    const size = isFinite(fs) && fs > 0 ? fs : TEXT_SIZE;
+    ctx2.save();
+    ctx2.font = textFontCss(size);
     ctx2.textAlign = 'left'; ctx2.textBaseline = 'top';
     const p = w2s(x, y);
+    ctx2.translate(p[0], p[1]);
+    if (rot) ctx2.rotate(rot);
     ctx2.lineJoin = 'round';
     ctx2.lineWidth = 4; ctx2.strokeStyle = 'rgba(255,255,255,.92)';
-    ctx2.strokeText(text, p[0], p[1]);
-    ctx2.fillStyle = color || INK; ctx2.fillText(text, p[0], p[1]);
+    ctx2.strokeText(text, 0, 0);
+    ctx2.fillStyle = color || INK; ctx2.fillText(text, 0, 0);
+    ctx2.restore();
   }
   // [FN:strokeBox]
   function strokeBox(s) {
     const a = w2s(s.x, s.y), b = w2s(s.x + s.w, s.y + s.h);
     return { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(b[0] - a[0]), h: Math.abs(b[1] - a[1]) };
   }
+  // [FN:boxOfPoints]
+  function boxOfPoints(pts) {
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (p[0] < x1) x1 = p[0]; if (p[0] > x2) x2 = p[0];
+      if (p[1] < y1) y1 = p[1]; if (p[1] > y2) y2 = p[1];
+    }
+    return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+  }
+  /* cantos do texto em coordenadas de tela (relativos à âncora, girados por rot) */
+  // [FN:textMetrics]
+  function textMetrics(s) {
+    const fs = textFontSize(s);
+    let w = 0;
+    try {
+      ctx.save();
+      ctx.font = textFontCss(fs);
+      w = ctx.measureText(String(s.text || '')).width;
+      ctx.restore();
+    } catch (e) { w = String(s.text || '').length * fs * 0.6; }
+    return { fs: fs, w: w, h: fs + 16, bx: -6, by: -5, bw: w + 12 };
+  }
+  // [FN:textCornersScreen]
+  function textCornersScreen(s) {
+    const m = textMetrics(s);
+    const p = w2s(s.x, s.y);
+    const a = s.rot || 0;
+    const local = [[m.bx, m.by], [m.bx + m.bw, m.by], [m.bx + m.bw, m.by + m.h], [m.bx, m.by + m.h]];
+    return local.map(function (q) {
+      const r = rotatePt(q[0], q[1], 0, 0, a);
+      return [p[0] + r[0], p[1] + r[1]];
+    });
+  }
+  /* cantos em coordenadas de mundo: retângulo (girado em torno do centro) e texto (girado em torno da âncora) */
+  // [FN:strokeCornersWorld]
+  function strokeCornersWorld(s) {
+    if (s.k === 'rect') {
+      const pts = [[s.x, s.y], [s.x + s.w, s.y], [s.x + s.w, s.y + s.h], [s.x, s.y + s.h]];
+      const a = s.rot || 0;
+      if (!a) return pts;
+      const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
+      return pts.map(function (p) { return rotatePt(p[0], p[1], cx, cy, a); });
+    }
+    if (s.k === 'text') {
+      return textCornersScreen(s).map(function (c) { return s2w(c[0], c[1]); });
+    }
+    return [];
+  }
+  // [FN:strokeCornersScreen]
+  function strokeCornersScreen(s) {
+    return strokeCornersWorld(s).map(function (p) { return w2s(p[0], p[1]); });
+  }
   // [FN:rectEdgesScreen]
   function rectEdgesScreen(s) {
-    const b = strokeBox(s);
-    const x1 = b.x, y1 = b.y, x2 = b.x + b.w, y2 = b.y + b.h;
+    const c = strokeCornersScreen(s);
     return [
-      [[x1, y1], [x2, y1]], // topo
-      [[x2, y1], [x2, y2]], // direita
-      [[x2, y2], [x1, y2]], // base
-      [[x1, y2], [x1, y1]]  // esquerda
+      [c[0], c[1]], // topo
+      [c[1], c[2]], // direita
+      [c[2], c[3]], // base
+      [c[3], c[0]]  // esquerda
     ];
+  }
+  // [FN:pathStrokeScreen]
+  function pathStrokeScreen(s) {
+    const c = strokeCornersScreen(s);
+    if (!c.length) return;
+    ctx.beginPath();
+    ctx.moveTo(c[0][0], c[0][1]);
+    for (let i = 1; i < c.length; i++) ctx.lineTo(c[i][0], c[i][1]);
+    ctx.closePath();
   }
   // [FN:textBoxScreen]
   function textBoxScreen(s) {
-    const p = w2s(s.x, s.y);
-    ctx.save();
-    ctx.font = '700 ' + TEXT_SIZE + 'px Inter, system-ui, "Segoe UI", Roboto, Arial, sans-serif';
-    const w = ctx.measureText(s.text).width;
-    ctx.restore();
-    return { x: p[0] - 6, y: p[1] - 5, w: w + 12, h: TEXT_SIZE + 16 };
+    return boxOfPoints(textCornersScreen(s));
   }
   // [FN:drawStrokes]
   function drawStrokes() {
-    state.strokes.forEach(function (s) {
-      if (s.k === 'fog') return;
-      const col = s.c || INK;
-      ctx.strokeStyle = col;
-      ctx.lineWidth = s.lw || LINE_W;
-      if (s.k === 'line') { drawLine(ctx, s.pts); }
-      else if (s.k === 'rect') {
-        const b = strokeBox(s);
-        if (s.fill) { ctx.fillStyle = s.fill; ctx.fillRect(b.x, b.y, b.w, b.h); }
+    state.layers.forEach(function (lay) {
+      if (!lay || lay.visible === false) return;
+      lay.strokes.forEach(function (s) {
+        if (!s || s.k === 'fog') return;
+        const col = s.c || INK;
         ctx.strokeStyle = col;
-        ctx.lineJoin = 'miter';
-        ctx.strokeRect(b.x, b.y, b.w, b.h);
-      } else if (s.k === 'text') {
-        if (!isMaster() && inFogWorld(s.x, s.y)) return;
-        drawText(ctx, s.text, s.x, s.y, col);
-      }
+        ctx.lineWidth = s.lw || LINE_W;
+        if (s.k === 'line') { drawLine(ctx, s.pts); }
+        else if (s.k === 'rect') {
+          pathStrokeScreen(s);
+          if (s.fill) { ctx.fillStyle = s.fill; ctx.fill(); }
+          ctx.strokeStyle = col;
+          ctx.lineJoin = 'miter';
+          ctx.lineWidth = s.lw || LINE_W;
+          ctx.stroke();
+        } else if (s.k === 'text') {
+          if (!isMaster() && inFogWorld(s.x, s.y)) return;
+          drawText(ctx, s.text, s.x, s.y, col, s.fs, s.rot);
+        }
+      });
     });
   }
   /* trilha cinza da borracha (linha de apagamento) */
@@ -464,8 +631,8 @@
       });
       return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
     }
-    if (s.k === 'rect' || s.k === 'fog') return strokeBox(s);
-    return textBoxScreen(s);
+    if (s.k === 'fog') return strokeBox(s);
+    return boxOfPoints(strokeCornersScreen(s));
   }
   /* realce azul de um objeto selecionado */
   // [FN:drawSelectGlow]
@@ -475,23 +642,31 @@
     ctx.strokeStyle = 'rgba(21,101,192,.30)';
     ctx.fillStyle = 'rgba(21,101,192,.15)';
     if (s.k === 'text') {
-      const b = textBoxScreen(s);
-      ctx.fillRect(b.x, b.y, b.w, b.h);
-    } else {
+      const m = textMetrics(s);
+      const p = w2s(s.x, s.y);
+      ctx.translate(p[0], p[1]);
+      ctx.rotate(s.rot || 0);
+      ctx.fillRect(m.bx, m.by, m.bw, m.h);
+    } else if (s.k === 'rect') {
       ctx.lineWidth = (s.lw || LINE_W) + 11;
-      if (s.k === 'line') drawLine(ctx, s.pts);
-      else if (s.k === 'rect' || s.k === 'fog') {
-        const b = strokeBox(s);
-        ctx.strokeRect(b.x, b.y, b.w, b.h);
-      }
+      pathStrokeScreen(s);
+      ctx.stroke();
+    } else if (s.k === 'line') {
+      ctx.lineWidth = (s.lw || LINE_W) + 11;
+      drawLine(ctx, s.pts);
+    } else if (s.k === 'fog') {
+      const b = strokeBox(s);
+      ctx.lineWidth = (s.lw || LINE_W) + 11;
+      ctx.strokeRect(b.x, b.y, b.w, b.h);
     }
     ctx.restore();
   }
   // [FN:selectionBoundsScreen]
   function selectionBoundsScreen() {
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity, any = false;
+    const arr = activeLayer().strokes;
     selection.forEach(function (idx) {
-      const s = state.strokes[idx];
+      const s = arr[idx];
       if (!s) return;
       const b = strokeBoundsScreen(s);
       any = true;
@@ -516,8 +691,9 @@
   }
   // [FN:drawSelection]
   function drawSelection() {
+    const arr = activeLayer().strokes;
     selection.forEach(function (idx) {
-      const s = state.strokes[idx];
+      const s = arr[idx];
       if (s) { ctx.save(); drawSelectGlow(s); ctx.restore(); }
     });
   }
@@ -570,8 +746,9 @@
   function drawEraseHits() {
     if (!eraser) return;
     ctx.save();
+    const arr = activeLayer().strokes;
     Object.keys(eraser.hits).forEach(function (key) {
-      const s = state.strokes[Number(key)];
+      const s = arr[Number(key)];
       if (!s) return;
       const h = eraser.hits[key];
       ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -749,17 +926,16 @@
   }
   // [FN:inFogWorld]
   function inFogWorld(x, y) {
-    for (let i = 0; i < state.strokes.length; i++) {
-      const s = state.strokes[i];
-      if (s.k === 'fog' && x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h) return true;
+    for (let i = 0; i < state.fog.length; i++) {
+      const s = state.fog[i];
+      if (x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h) return true;
     }
     return false;
   }
   // [FN:drawFog]
   function drawFog() {
     const master = isMaster();
-    state.strokes.forEach(function (s) {
-      if (s.k !== 'fog') return;
+    state.fog.forEach(function (s) {
       const b = strokeBox(s);
       if (b.w <= 0 || b.h <= 0) return;
       if (master) {
@@ -792,6 +968,7 @@
   // [FN:draw]
   function draw() {
     if (!ctx || !viewW || !viewH) return;
+    activeLayer();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, viewW, viewH);
@@ -802,6 +979,7 @@
     if (selection.length) { ctx.save(); drawSelection(); ctx.restore(); }
     if (selTokens.length) { ctx.save(); drawSelectionTokens(); ctx.restore(); }
     if (hasSelection()) { ctx.save(); drawSelectionBox(); ctx.restore(); }
+    else if (isMaster() && tool === 'select') { ctx.save(); drawLayerFrame(); ctx.restore(); }
     if (eraser) { ctx.save(); drawEraseSwath(); drawEraseHits(); ctx.restore(); }
     ctx.save(); drawDrafts(); ctx.restore();
     if (lassoDraft) { ctx.save(); drawLasso(); ctx.restore(); }
@@ -872,8 +1050,9 @@
   /* traço sob o ponto (para a ferramenta Selecionar): topo primeiro */
   // [FN:hitStrokeAt]
   function hitStrokeAt(sx, sy) {
-    for (let i = state.strokes.length - 1; i >= 0; i--) {
-      const s = state.strokes[i];
+    const arr = activeStrokes();
+    for (let i = arr.length - 1; i >= 0; i--) {
+      const s = arr[i];
       const pad = Math.max(10, (s.lw || LINE_W) / 2 + 7);
       if (s.k === 'line') {
         const pts = s.pts, n = pts.length;
@@ -893,12 +1072,17 @@
           if (distToSeg(sx, sy, edges[j][0][0], edges[j][0][1], edges[j][1][0], edges[j][1][1]) <= pad) return i;
         }
         if (s.fill) {
-          const b = strokeBox(s);
-          if (sx >= b.x && sx <= b.x + b.w && sy >= b.y && sy <= b.y + b.h) return i;
+          const c = w2s(s.x + s.w / 2, s.y + s.h / 2);
+          const q = rotatePt(sx, sy, c[0], c[1], -(s.rot || 0));
+          const hw = Math.abs(s.w) * cam.z / 2, hh = Math.abs(s.h) * cam.z / 2;
+          if (Math.abs(q[0] - c[0]) <= hw && Math.abs(q[1] - c[1]) <= hh) return i;
         }
       } else if (s.k === 'text') {
-        const b = textBoxScreen(s);
-        if (sx >= b.x - 4 && sx <= b.x + b.w + 4 && sy >= b.y - 4 && sy <= b.y + b.h + 4) return i;
+        const p = w2s(s.x, s.y);
+        const q = rotatePt(sx, sy, p[0], p[1], -(s.rot || 0));
+        const m = textMetrics(s);
+        const lx = q[0] - p[0], ly = q[1] - p[1];
+        if (lx >= m.bx - 4 && lx <= m.bx + m.bw + 4 && ly >= m.by - 4 && ly <= m.by + m.h + 4) return i;
       } else if (s.k === 'fog') {
         const b = strokeBox(s);
         if (sx >= b.x - 4 && sx <= b.x + b.w + 4 && sy >= b.y - 4 && sy <= b.y + b.h + 4) return i;
@@ -908,7 +1092,7 @@
   }
   // [FN:moveStrokeTo]
   function moveStrokeTo(index, orig, dx, dy) {
-    const s = state.strokes[index];
+    const s = activeLayer().strokes[index];
     if (!s || !orig) return;
     if (s.k === 'line') {
       s.pts = orig.pts.map(function (p) { return [round1(p[0] + dx), round1(p[1] + dy)]; });
@@ -973,8 +1157,9 @@
   }
   // [FN:restoreSelDrag]
   function restoreSelDrag(sd) {
+    const arr = activeLayer().strokes;
     sd.indices.forEach(function (i) {
-      if (sd.origs[i] && state.strokes[i]) state.strokes[i] = JSON.parse(JSON.stringify(sd.origs[i]));
+      if (sd.origs[i] && arr[i]) arr[i] = JSON.parse(JSON.stringify(sd.origs[i]));
     });
     sd.tokens.forEach(function (t) {
       if (t.kind === 'pj') {
@@ -1021,20 +1206,20 @@
       return false;
     }
     if (s.k === 'rect') {
-      const edges = rectEdgesScreen(s);
-      for (let j = 0; j < 4; j++) if (segHitsPoly(edges[j][0], edges[j][1], poly)) return true;
+      const corners = strokeCornersScreen(s);
+      if (corners.length < 4) return false;
+      for (let j = 0; j < 4; j++) if (segHitsPoly(corners[j], corners[(j + 1) % 4], poly)) return true;
       if (s.fill) {
-        const b = strokeBox(s);
-        const corners = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]];
         if (pointInPoly(poly[0][0], poly[0][1], corners)) return true;
+        if (pointInPoly(corners[0][0], corners[0][1], poly)) return true;
       }
       return false;
     }
     if (s.k === 'text') {
-      const b = textBoxScreen(s);
-      const corners = [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]];
+      const corners = strokeCornersScreen(s);
+      if (corners.length < 4) return false;
       for (let i = 0; i < 4; i++) if (segHitsPoly(corners[i], corners[(i + 1) % 4], poly)) return true;
-      return pointInPoly(poly[0][0], poly[0][1], corners);
+      return pointInPoly(poly[0][0], poly[0][1], corners) || pointInPoly(corners[0][0], corners[0][1], poly);
     }
     if (s.k === 'fog') {
       const b = strokeBox(s);
@@ -1088,10 +1273,11 @@
   // [FN:addToSelection]
   function addToSelection(indices, tokens) {
     const curS = {};
+    const arr = activeStrokes();
     selection.forEach(function (i) { curS[i] = true; });
     let added = false;
     (indices || []).forEach(function (i) {
-      if (i >= 0 && i < state.strokes.length && !curS[i]) { curS[i] = true; added = true; }
+      if (i >= 0 && i < arr.length && !curS[i]) { curS[i] = true; added = true; }
     });
     const nextTokens = selTokens.slice();
     (tokens || []).forEach(function (t) {
@@ -1128,8 +1314,7 @@
     const cx1 = cut.x, cy1 = cut.y, cx2 = cut.x + cut.w, cy2 = cut.y + cut.h;
     const out = [];
     let changed = false;
-    state.strokes.forEach(function (s) {
-      if (s.k !== 'fog') { out.push(s); return; }
+    state.fog.forEach(function (s) {
       const x1 = s.x, y1 = s.y, x2 = s.x + s.w, y2 = s.y + s.h;
       const ix1 = Math.max(x1, cx1), iy1 = Math.max(y1, cy1);
       const ix2 = Math.min(x2, cx2), iy2 = Math.min(y2, cy2);
@@ -1144,12 +1329,12 @@
       try { toast('Nenhuma área escondida aí.', ''); } catch (e) {}
       return;
     }
-    if (out.length > MAX_STROKES) {
+    if (countStrokes(state) - state.fog.length + out.length > MAX_STROKES) {
       try { toast('Limite do mapa atingido — apague alguns traços.', 'warn'); } catch (e) {}
       return;
     }
     pushUndo(serialize(state));
-    state.strokes = out;
+    state.fog = out;
     selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
     draw(); updateSelectionUI();
     saveMap();
@@ -1158,16 +1343,20 @@
   // [FN:clearAllMap]
   function clearAllMap() {
     if (!isMaster()) return;
-    if (!state.strokes.length && !state.npcs.length && !Object.keys(state.tokens).length) {
+    if (!countStrokes(state) && !state.npcs.length && !Object.keys(state.tokens).length) {
       try { toast('O mapa já está vazio.', ''); } catch (e) {}
       return;
     }
     if (!window.confirm('Apagar tudo do mapa? Desenhos, textos, áreas escondidas e NPCs somem e os tokens voltam ao centro.')) return;
     pushUndo(serialize(state));
-    state = { tokens: {}, npcs: [], strokes: [] };
+    const blank = blankLayer(BASE_LAYER_NAME);
+    state = { tokens: {}, npcs: [], layers: [blank], fog: [] };
+    activeLayerId = blank.id;
+    layerXf = null;
     selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
     eraser = null; ruler = null; lineDraft = null; rectDraft = null; draft = null;
     renderNpcList(); renderNpcExisting();
+    syncLayersUI();
     updateSelectionUI();
     draw();
     saveMap();
@@ -1178,8 +1367,9 @@
   function eraseTouchSeg(a, b) {
     if (!eraser) return;
     const R = ERASE_R;
-    for (let i = 0; i < state.strokes.length; i++) {
-      const s = state.strokes[i];
+    const arr = activeStrokes();
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i];
       let h = eraser.hits[i];
       if (s.k === 'line') {
         const pts = s.pts, n = pts.length;
@@ -1213,19 +1403,29 @@
         }
       } else if (s.k === 'text') {
         if (h === true) continue;
-        if (segRectDist(a, b, textBoxScreen(s)) <= R) eraser.hits[i] = true;
-      } else if (s.k === 'fog') {
-        if (h === true) continue;
-        if (segRectDist(a, b, strokeBox(s)) <= R) eraser.hits[i] = true;
+        if (segPolyDist(a, b, strokeCornersScreen(s)) <= R) eraser.hits[i] = true;
       }
     }
+  }
+  /* distância mínima de um segmento a um polígono (0 se toca ou está dentro) */
+  // [FN:segPolyDist]
+  function segPolyDist(a, b, poly) {
+    if (!poly || !poly.length) return Infinity;
+    if (pointInPoly(a[0], a[1], poly) || pointInPoly(b[0], b[1], poly)) return 0;
+    let best = Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const c = poly[i], d = poly[(i + 1) % poly.length];
+      best = Math.min(best, segSegDist(a, b, c, d));
+    }
+    return best;
   }
   /* aplica a borracha: retângulo perde só os lados marcados (vira linhas);
      linha orgânica perde só os trechos marcados (vira pedaços); texto some inteiro */
   // [FN:applyErase]
   function applyErase(hits) {
+    const lay = activeLayer();
     const out = [];
-    state.strokes.forEach(function (s, i) {
+    lay.strokes.forEach(function (s, i) {
       const h = hits[i];
       if (!h) { out.push(s); return; }
       if (s.k === 'text' || s.k === 'fog') return;
@@ -1233,11 +1433,9 @@
       if (s.k === 'rect') {
         const e = h.edges || [];
         if (e[0] && e[1] && e[2] && e[3]) return;
-        const x1 = Math.min(s.x, s.x + s.w), x2 = Math.max(s.x, s.x + s.w);
-        const y1 = Math.min(s.y, s.y + s.h), y2 = Math.max(s.y, s.y + s.h);
-        const sides = [
-          [[x1, y1], [x2, y1]], [[x2, y1], [x2, y2]], [[x2, y2], [x1, y2]], [[x1, y2], [x1, y1]]
-        ];
+        /* usa os cantos já girados em coordenadas de mundo (o que sobrar vira linha) */
+        const cs = strokeCornersWorld(s);
+        const sides = [[cs[0], cs[1]], [cs[1], cs[2]], [cs[2], cs[3]], [cs[3], cs[0]]];
         const rc = s.c || INK;
         for (let j = 0; j < 4; j++) {
           if (e[j]) continue;
@@ -1261,8 +1459,8 @@
         if (runStart >= 0) out.push({ k: 'line', c: lc, lw: lw, pts: pts.slice(runStart, n) });
       }
     });
-    if (out.length > MAX_STROKES) return false;
-    state.strokes = out;
+    if (countStrokes(state) - lay.strokes.length + out.length > MAX_STROKES) return false;
+    lay.strokes = out;
     return true;
   }
 
@@ -1287,7 +1485,8 @@
     /* com seleção ativa, Desfazer remove a última seleção (passo a passo) */
     if (hasSelection() || selUndo.length) {
       const prev = selUndo.length ? selUndo.pop() : { strokes: [], tokens: [] };
-      selection = (prev.strokes || []).filter(function (i) { return i >= 0 && i < state.strokes.length; });
+      const arr = activeStrokes();
+      selection = (prev.strokes || []).filter(function (i) { return i >= 0 && i < arr.length; });
       selTokens = (prev.tokens || []).filter(tokenExists);
       if (!hasSelection()) moveArmed = false;
       lassoDraft = null;
@@ -1300,7 +1499,8 @@
     redoStack.push(serialize(state));
     if (redoStack.length > 25) redoStack.shift();
     try { state = cleanState(JSON.parse(prev)); } catch (e) {}
-    eraser = null; selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    eraser = null; selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null; layerXf = null;
+    syncLayersUI();
     draw(); updateSelectionUI();
     saveMap();
   }
@@ -1311,7 +1511,8 @@
     undoStack.push(serialize(state));
     if (undoStack.length > 25) undoStack.shift();
     try { state = cleanState(JSON.parse(next)); } catch (e) {}
-    eraser = null; selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    eraser = null; selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null; layerXf = null;
+    syncLayersUI();
     draw(); updateSelectionUI();
     saveMap();
   }
@@ -1332,7 +1533,7 @@
     const canSave = isMaster() || !!(typeof session !== 'undefined' && session && session.id);
     if (!canSave) return;
     const data = serialize(state);
-    if (data.length > MAX_CHARS || state.strokes.length > MAX_STROKES) {
+    if (data.length > MAX_CHARS || countStrokes(state) > MAX_STROKES) {
       try { toast('Limite do mapa atingido — apague alguns traços.', 'warn'); } catch (e) {}
       return;
     }
@@ -1343,17 +1544,37 @@
   // [FN:fitsLimit]
   function fitsLimit(candidate) {
     const data = serialize(candidate);
-    return data.length <= MAX_CHARS && candidate.strokes.length <= MAX_STROKES && candidate.npcs.length <= MAX_NPCS;
+    return data.length <= MAX_CHARS && countStrokes(candidate) <= MAX_STROKES && candidate.npcs.length <= MAX_NPCS;
   }
   // [FN:addStroke]
   function addStroke(stroke) {
-    const candidate = { tokens: state.tokens, npcs: state.npcs, strokes: state.strokes.concat([stroke]) };
+    if (!stroke) return false;
+    if (stroke.k === 'fog') {
+      const cfog = { tokens: state.tokens, npcs: state.npcs, layers: state.layers, fog: state.fog.concat([stroke]) };
+      if (!fitsLimit(cfog)) {
+        try { toast('Limite do mapa atingido — apague alguns traços.', 'warn'); } catch (e) {}
+        return false;
+      }
+      pushUndo(serialize(state));
+      state.fog.push(stroke);
+      draw();
+      saveMap();
+      return true;
+    }
+    const lay = activeLayer();
+    const showIt = lay.visible === false;
+    const nextLayers = state.layers.map(function (l) {
+      if (l.id !== lay.id) return l;
+      return { id: l.id, name: l.name, visible: true, strokes: l.strokes.concat([stroke]) };
+    });
+    const candidate = { tokens: state.tokens, npcs: state.npcs, layers: nextLayers, fog: state.fog };
     if (!fitsLimit(candidate)) {
       try { toast('Limite do mapa atingido — apague alguns traços.', 'warn'); } catch (e) {}
       return false;
     }
     pushUndo(serialize(state));
-    state.strokes.push(stroke);
+    if (showIt) { lay.visible = true; syncLayersUI(); }
+    lay.strokes.push(stroke);
     draw();
     saveMap();
     return true;
@@ -1393,15 +1614,16 @@
         const v = rr.value;
         if (v && typeof v === 'object') {
           const at = Number(v.at) || 0;
-          if (at > stateAt && !saving && !pendingPayload && !gesture && !npcModalOpen()) {
+          if (at > stateAt && !saving && !pendingPayload && !gesture && !npcModalOpen() && !layersModalOpen()) {
             const parsed = parseData(v.data);
             if (parsed) {
               state = parsed;
               stateAt = Math.max(stateAt, at);
               loaded = true;
-              eraser = null; selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+              eraser = null; selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null; layerXf = null;
               undoStack.length = 0;
               redoStack.length = 0;
+              syncLayersUI();
               updateHistoryUI();
               renderNpcList();
               renderNpcExisting();
@@ -1956,9 +2178,27 @@
     const btn = document.getElementById('mapMoreBtn');
     if (!menu) return;
     const open = menu.hidden;
-    if (open) { closeColorPop(); renderCenterPjs(); }
+    if (open) { closeColorPop(); closeToolPop(); renderCenterPjs(); }
     menu.hidden = !open;
     if (btn) { btn.classList.toggle('on', open); btn.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+  }
+  // [FN:closeToolPop]
+  function closeToolPop() {
+    const pop = document.getElementById('mapToolPop');
+    const btn = document.getElementById('mapToolBtn');
+    if (pop) pop.hidden = true;
+    if (btn) { btn.classList.remove('on'); btn.setAttribute('aria-expanded', 'false'); }
+  }
+  // [FN:toggleToolPop]
+  function toggleToolPop() {
+    const pop = document.getElementById('mapToolPop');
+    const btn = document.getElementById('mapToolBtn');
+    if (!pop || !btn) return;
+    const open = pop.hidden;
+    if (open) { closeMapMenu(); closeColorPop(); }
+    pop.hidden = !open;
+    btn.classList.toggle('on', open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
   // [FN:renderCenterPjs]
   function renderCenterPjs() {
@@ -2011,7 +2251,7 @@
     const btn = document.getElementById('mapColorBtn');
     if (!pop || !btn) return;
     const open = pop.hidden;
-    if (open) closeMapMenu();
+    if (open) { closeMapMenu(); closeToolPop(); }
     pop.hidden = !open;
     if (open && mapColorPicker) mapColorPicker.close();
     btn.classList.toggle('on', open);
@@ -2026,7 +2266,7 @@
     const dot = document.getElementById('mapColorDot');
     if (dot) dot.style.background = lineColor;
     const btn = document.getElementById('mapColorBtn');
-    if (btn) btn.hidden = !(isMaster() && (tool === 'draw' || tool === 'line' || tool === 'rect' || tool === 'text'));
+    if (btn) btn.hidden = !isMaster();
     const fillBtn = document.getElementById('mapFillToggle');
     if (fillBtn) {
       fillBtn.hidden = !(isMaster() && tool === 'rect');
@@ -2055,14 +2295,31 @@
     const m = isMaster();
     const bar = document.getElementById('mapBar');
     if (!bar) return;
+    activeLayer();
     Array.prototype.forEach.call(bar.querySelectorAll('[data-map-master]'), function (b) { b.hidden = !m; });
     Array.prototype.forEach.call(bar.querySelectorAll('[data-map-player]'), function (b) { b.hidden = m; });
     if (!canUseTool(tool)) { tool = 'move'; eraser = null; }
+    let curLabel = '', curSvg = '';
     Array.prototype.forEach.call(bar.querySelectorAll('[data-map-tool]'), function (b) {
       const on = b.dataset.mapTool === tool;
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+      if (on && !b.hidden) {
+        const svg = b.querySelector('svg');
+        if (svg) curSvg = svg.outerHTML;
+        const sp = b.querySelector('span');
+        if (sp) curLabel = sp.textContent;
+      }
     });
+    const toolBtn = document.getElementById('mapToolBtn');
+    const toolIco = document.getElementById('mapToolIcon');
+    if (toolBtn) {
+      toolBtn.dataset.tool = tool;
+      toolBtn.title = curLabel ? ('Ferramenta: ' + curLabel) : 'Ferramentas';
+      toolBtn.setAttribute('aria-label', (curLabel ? ('Ferramenta: ' + curLabel) : 'Ferramentas') + ' — escolher ferramenta');
+    }
+    if (toolIco && curSvg) toolIco.innerHTML = curSvg;
     Array.prototype.forEach.call(bar.querySelectorAll('[data-map-width]'), function (b) {
       const on = Number(b.dataset.mapWidth) === lineW;
       b.classList.toggle('on', on);
@@ -2070,10 +2327,9 @@
     });
     const thick = document.getElementById('mapThick');
     if (thick) thick.hidden = !(m && (tool === 'draw' || tool === 'line' || tool === 'rect'));
-    const colorTool = m && (tool === 'draw' || tool === 'line' || tool === 'rect' || tool === 'text');
-    if (!colorTool) closeColorPop();
     updateColorUI();
     updateHistoryUI();
+    updateLayersBtn();
     if (canvas) {
       canvas.style.cursor = spaceHeld ? 'grab'
         : (!m && followMode && tool !== 'pointer') ? 'default'
@@ -2087,11 +2343,13 @@
   // [FN:setTool]
   function setTool(t) {
     if (!canUseTool(t)) return;
+    if (layerXf) cancelGesture();
     closeMapMenu();
     closeColorPop();
+    closeToolPop();
     tool = t;
     eraser = null; lineDraft = null; ruler = null;
-    selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null; layerXf = null;
     updateToolUI();
     requestDraw();
   }
@@ -2108,6 +2366,460 @@
     cam.x = 0; cam.y = 0;
     requestDraw();
   }
+
+  // [SEC:MAP:LAYERS]
+  /* ---------------- Camadas (estilo Photoshop/Krita, painel estilo ibis) ---------------- */
+  const SVG_EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12c0-1.5 3.5-7 9.5-7s9.5 5.5 9.5 7-3.5 7-9.5 7-9.5-5.5-9.5-7z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+  const SVG_EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-6 0-9.5-5.5-9.5-8a11.8 11.8 0 0 1 4-5.2"></path><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c6 0 9.5 5.5 9.5 8a11.5 11.5 0 0 1-2.16 3.19"></path><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path><path d="M3 3l18 18"></path></svg>';
+  const SVG_PENCIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17v3z"></path><path d="M14.5 7.5l2 2"></path></svg>';
+  const SVG_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"></path><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"></path><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6M14 11v6"></path></svg>';
+  const SVG_UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"></path></svg>';
+  const SVG_DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>';
+  // [FN:layersModalOpen]
+  function layersModalOpen() {
+    const m = document.getElementById('mapLayersModal');
+    return !!(m && !m.hidden);
+  }
+  // [FN:updateLayersBtn]
+  function updateLayersBtn() {
+    const btn = document.getElementById('mapLayersBtn');
+    const count = document.getElementById('mapLayersCount');
+    const n = state.layers ? state.layers.length : 0;
+    if (count) count.textContent = String(n);
+    if (btn) {
+      const lay = activeLayer();
+      btn.title = 'Camadas (' + n + ') — ativa: ' + lay.name;
+      btn.setAttribute('aria-label', 'Camadas (' + n + ')');
+    }
+  }
+  // [FN:syncLayersUI]
+  function syncLayersUI() {
+    activeLayer();
+    updateLayersBtn();
+    if (layersModalOpen()) renderLayersList();
+  }
+  // [FN:openLayersModal]
+  function openLayersModal() {
+    if (!isMaster()) return;
+    closeMapMenu(); closeColorPop(); closeToolPop();
+    renderLayersList();
+    const modal = document.getElementById('mapLayersModal');
+    if (modal) { if (typeof openModal === 'function') openModal(modal); else modal.hidden = false; }
+  }
+  // [FN:closeLayersModal]
+  function closeLayersModal() {
+    const modal = document.getElementById('mapLayersModal');
+    if (modal) modal.hidden = true;
+  }
+  // [FN:nextLayerName]
+  function nextLayerName() {
+    const used = {};
+    state.layers.forEach(function (l) { used[l.name] = true; });
+    let n = state.layers.length + 1;
+    while (used['Camada ' + n]) n++;
+    return 'Camada ' + n;
+  }
+  // [FN:addLayer]
+  function addLayer() {
+    if (!isMaster()) return null;
+    if (state.layers.length >= MAX_LAYERS) {
+      try { toast('Limite de camadas atingido.', 'warn'); } catch (e) {}
+      return null;
+    }
+    pushUndo(serialize(state));
+    const lay = blankLayer(nextLayerName());
+    state.layers.push(lay);
+    activeLayerId = lay.id;
+    clearSelectionState(true);
+    renderLayersList(); updateLayersBtn();
+    draw();
+    saveMap();
+    return lay;
+  }
+  // [FN:setActiveLayer]
+  function setActiveLayer(id) {
+    if (!isMaster()) return;
+    const lay = layerById(id);
+    if (!lay) return;
+    if (activeLayerId === lay.id) { renderLayersList(); return; }
+    activeLayerId = lay.id;
+    clearSelectionState(true);
+    renderLayersList(); updateLayersBtn();
+    draw();
+    requestDraw();
+  }
+  // [FN:toggleLayerVisible]
+  function toggleLayerVisible(id) {
+    if (!isMaster()) return;
+    const lay = layerById(id);
+    if (!lay) return;
+    pushUndo(serialize(state));
+    lay.visible = lay.visible === false;
+    if (layerXf) cancelGesture();
+    if (lay.visible === false && lay.id === activeLayerId) clearSelectionState(true);
+    renderLayersList(); updateLayersBtn();
+    draw();
+    saveMap();
+  }
+  // [FN:renameLayer]
+  function renameLayer(id) {
+    if (!isMaster()) return;
+    const lay = layerById(id);
+    if (!lay) return;
+    const v = window.prompt('Nome da camada:', lay.name);
+    if (v === null) return;
+    const nm = String(v).trim().slice(0, 40);
+    if (!nm || nm === lay.name) return;
+    pushUndo(serialize(state));
+    lay.name = nm;
+    renderLayersList(); updateLayersBtn();
+    draw();
+    saveMap();
+  }
+  // [FN:deleteLayer]
+  function deleteLayer(id) {
+    if (!isMaster()) return;
+    const lay = layerById(id);
+    if (!lay) return;
+    if (layerXf) cancelGesture();
+    pushUndo(serialize(state));
+    const idx = state.layers.indexOf(lay);
+    state.layers.splice(idx, 1);
+    if (!state.layers.length) state.layers.push(blankLayer(BASE_LAYER_NAME));
+    if (lay.id === activeLayerId || !layerById(activeLayerId)) {
+      const nextIdx = Math.min(idx, state.layers.length - 1);
+      activeLayerId = state.layers[nextIdx < 0 ? 0 : nextIdx].id;
+    }
+    clearSelectionState(true);
+    renderLayersList(); updateLayersBtn();
+    draw();
+    saveMap();
+  }
+  // [FN:moveLayer]
+  function moveLayer(id, dir) {
+    if (!isMaster()) return;
+    const lay = layerById(id);
+    if (!lay) return;
+    const i = state.layers.indexOf(lay);
+    const j = i + (dir > 0 ? 1 : -1);
+    if (j < 0 || j >= state.layers.length) return;
+    pushUndo(serialize(state));
+    if (layerXf) cancelGesture();
+    state.layers.splice(i, 1);
+    state.layers.splice(j, 0, lay);
+    renderLayersList(); updateLayersBtn();
+    draw();
+    saveMap();
+  }
+  // [FN:layerActionBtn]
+  function layerActionBtn(action, title, svg, extraCls) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'map-layer-btn' + (extraCls ? ' ' + extraCls : '');
+    b.dataset.layerAction = action;
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.innerHTML = svg;
+    return b;
+  }
+  // [FN:strokeWorldBounds]
+  function strokeWorldBounds(s) {
+    if (!s) return null;
+    if (s.k === 'line') {
+      let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+      for (let i = 0; i < s.pts.length; i++) {
+        const p = s.pts[i];
+        if (p[0] < x1) x1 = p[0]; if (p[0] > x2) x2 = p[0];
+        if (p[1] < y1) y1 = p[1]; if (p[1] > y2) y2 = p[1];
+      }
+      return isFinite(x1) ? { x1: x1, y1: y1, x2: x2, y2: y2 } : null;
+    }
+    if (s.k === 'rect' || s.k === 'text') {
+      const cs = strokeCornersWorld(s);
+      if (!cs.length) return null;
+      let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+      for (let i = 0; i < cs.length; i++) {
+        const p = cs[i];
+        if (p[0] < x1) x1 = p[0]; if (p[0] > x2) x2 = p[0];
+        if (p[1] < y1) y1 = p[1]; if (p[1] > y2) y2 = p[1];
+      }
+      return isFinite(x1) ? { x1: x1, y1: y1, x2: x2, y2: y2 } : null;
+    }
+    if (s.k === 'fog') return { x1: s.x, y1: s.y, x2: s.x + s.w, y2: s.y + s.h };
+    return null;
+  }
+  // [FN:drawLayerThumb]
+  function drawLayerThumb(cv, lay) {
+    if (!cv || !cv.getContext) return;
+    const c = cv.getContext('2d');
+    const W = cv.width, H = cv.height;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, W, H);
+    c.fillStyle = '#ffffff'; c.fillRect(0, 0, W, H);
+    const strokes = (lay.strokes || []).filter(function (s) { return s && s.k !== 'fog'; });
+    if (!strokes.length) return;
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    strokes.forEach(function (s) {
+      const b = strokeWorldBounds(s);
+      if (!b) return;
+      if (b.x1 < x1) x1 = b.x1; if (b.y1 < y1) y1 = b.y1;
+      if (b.x2 > x2) x2 = b.x2; if (b.y2 > y2) y2 = b.y2;
+    });
+    if (!isFinite(x1)) return;
+    const bw = Math.max(1, x2 - x1), bh = Math.max(1, y2 - y1);
+    const pad = 8;
+    const sc = Math.min((W - pad * 2) / bw, (H - pad * 2) / bh);
+    const ox = pad + (W - pad * 2 - bw * sc) / 2 - x1 * sc;
+    const oy = pad + (H - pad * 2 - bh * sc) / 2 - y1 * sc;
+    const X = function (x) { return x * sc + ox; };
+    const Y = function (y) { return y * sc + oy; };
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    strokes.forEach(function (s) {
+      const col = s.c || INK;
+      if (s.k === 'line') {
+        c.strokeStyle = col; c.lineWidth = Math.max(1.2, Math.min(4, (s.lw || LINE_W) * 0.7));
+        c.beginPath();
+        s.pts.forEach(function (p, i) { if (i === 0) c.moveTo(X(p[0]), Y(p[1])); else c.lineTo(X(p[0]), Y(p[1])); });
+        if (s.pts.length === 1) { c.arc(X(s.pts[0][0]), Y(s.pts[0][1]), c.lineWidth, 0, Math.PI * 2); c.fillStyle = col; c.fill(); }
+        else c.stroke();
+      } else if (s.k === 'rect') {
+        const cs = strokeCornersWorld(s);
+        c.beginPath();
+        c.moveTo(X(cs[0][0]), Y(cs[0][1]));
+        for (let i = 1; i < cs.length; i++) c.lineTo(X(cs[i][0]), Y(cs[i][1]));
+        c.closePath();
+        if (s.fill) { c.fillStyle = s.fill; c.fill(); }
+        c.strokeStyle = col; c.lineWidth = Math.max(1.2, Math.min(4, (s.lw || LINE_W) * 0.7)); c.stroke();
+      } else if (s.k === 'text') {
+        const px = X(s.x), py = Y(s.y);
+        const fs = Math.max(4, Math.min(18, (s.fs || TEXT_SIZE) * sc / Math.max(0.05, cam.z)));
+        c.save();
+        c.translate(px, py);
+        if (s.rot) c.rotate(s.rot);
+        c.font = '700 ' + fs + 'px Inter, system-ui, sans-serif';
+        c.textAlign = 'left'; c.textBaseline = 'top';
+        c.fillStyle = col;
+        c.fillText(String(s.text || '').slice(0, 12), 0, 0);
+        c.restore();
+      }
+    });
+  }
+  // [FN:renderLayersList]
+  function renderLayersList() {
+    const list = document.getElementById('mapLayersList');
+    if (!list) return;
+    list.innerHTML = '';
+    const active = activeLayer();
+    const n = state.layers.length;
+    for (let i = n - 1; i >= 0; i--) {
+      const lay = state.layers[i];
+      const row = document.createElement('div');
+      row.className = 'map-layer-row' + (lay.id === active.id ? ' on' : '');
+      row.dataset.layerId = lay.id;
+      row.setAttribute('role', 'listitem');
+      const vis = lay.visible !== false;
+      row.className = 'map-layer-row' + (lay.id === active.id ? ' on' : '') + (vis ? '' : ' off');
+      const eye = layerActionBtn('eye', vis ? 'Esconder camada' : 'Mostrar camada', vis ? SVG_EYE : SVG_EYE_OFF, vis ? '' : 'off');
+      eye.classList.add('map-layer-eye');
+      eye.setAttribute('aria-pressed', vis ? 'true' : 'false');
+      const th = document.createElement('canvas');
+      th.className = 'map-layer-thumb';
+      th.width = 64; th.height = 64;
+      th.setAttribute('aria-hidden', 'true');
+      drawLayerThumb(th, lay);
+      const name = document.createElement('button');
+      name.type = 'button';
+      name.className = 'map-layer-name';
+      name.dataset.layerAction = 'select';
+      name.textContent = lay.name;
+      name.title = 'Tornar camada ativa';
+      name.setAttribute('aria-pressed', lay.id === active.id ? 'true' : 'false');
+      const up = layerActionBtn('up', 'Subir camada', SVG_UP);
+      if (i >= n - 1) { up.disabled = true; up.classList.add('map-layer-off'); }
+      const down = layerActionBtn('down', 'Descer camada', SVG_DOWN);
+      if (i <= 0) { down.disabled = true; down.classList.add('map-layer-off'); }
+      const pen = layerActionBtn('rename', 'Renomear camada', SVG_PENCIL);
+      const del = layerActionBtn('del', 'Apagar camada', SVG_TRASH, 'danger');
+      row.append(eye, th, name, up, down, pen, del);
+      list.appendChild(row);
+    }
+  }
+  /* moldura da camada ativa em coordenadas de tela + alças (mover, redimensionar, girar) */
+  // [FN:layerFrameScreen]
+  function layerFrameScreen() {
+    const lay = activeLayer();
+    if (!isMaster() || tool !== 'select' || lay.visible === false) return null;
+    const strokes = lay.strokes || [];
+    if (!strokes.length) return null;
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    strokes.forEach(function (s) {
+      const b = strokeWorldBounds(s);
+      if (!b) return;
+      if (b.x1 < x1) x1 = b.x1; if (b.y1 < y1) y1 = b.y1;
+      if (b.x2 > x2) x2 = b.x2; if (b.y2 > y2) y2 = b.y2;
+    });
+    if (!isFinite(x1)) return null;
+    const pad = 6 / cam.z;
+    x1 -= pad; y1 -= pad; x2 += pad; y2 += pad;
+    const a = w2s(x1, y1), b = w2s(x2, y2);
+    const fw = Math.max(1, b[0] - a[0]), fh = Math.max(1, b[1] - a[1]);
+    return {
+      x: a[0], y: a[1], w: fw, h: fh,
+      world: { x1: x1, y1: y1, x2: x2, y2: y2 },
+      rot: { x: a[0] + fw / 2, y: a[1] - 26 },
+      corners: [
+        { x: a[0], y: a[1], ax: x2, ay: y2, cx: x1, cy: y1 },
+        { x: a[0] + fw, y: a[1], ax: x1, ay: y2, cx: x2, cy: y1 },
+        { x: a[0] + fw, y: a[1] + fh, ax: x1, ay: y1, cx: x2, cy: y2 },
+        { x: a[0], y: a[1] + fh, ax: x2, ay: y1, cx: x1, cy: y2 }
+      ]
+    };
+  }
+  // [FN:drawLayerFrame]
+  function drawLayerFrame() {
+    if (hasSelection()) return;
+    const f = layerFrameScreen();
+    if (!f) return;
+    const x = Math.round(f.x) + 0.5, y = Math.round(f.y) + 0.5, w = Math.round(f.w), h = Math.round(f.h);
+    ctx.save();
+    ctx.strokeStyle = '#1565c0'; ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(x, y, w, h);
+    ctx.setLineDash([]);
+    const rx = f.rot.x, ry = f.rot.y;
+    ctx.beginPath(); ctx.moveTo(x + w / 2, y); ctx.lineTo(rx, ry); ctx.stroke();
+    ctx.beginPath(); ctx.arc(rx, ry, 7.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff'; ctx.fill();
+    ctx.strokeStyle = '#1565c0'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(rx, ry, 2.4, 0, Math.PI * 2);
+    ctx.fillStyle = '#1565c0'; ctx.fill();
+    [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].forEach(function (c) {
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(c[0] - 6, c[1] - 6, 12, 12);
+      ctx.strokeStyle = '#1565c0'; ctx.lineWidth = 2; ctx.strokeRect(c[0] - 6, c[1] - 6, 12, 12);
+    });
+    ctx.restore();
+  }
+  // [FN:minLayerScale]
+  function minLayerScale(orig) {
+    let smin = 0.02;
+    orig.forEach(function (s) {
+      if (s.k === 'rect') {
+        const m = Math.min(Math.abs(s.w), Math.abs(s.h));
+        if (m > 0) smin = Math.max(smin, 1 / m);
+      } else if (s.k === 'text') {
+        const fs = s.fs || TEXT_SIZE;
+        smin = Math.max(smin, MIN_FS / fs);
+      }
+    });
+    return smin;
+  }
+  // [FN:moveStrokes]
+  function moveStrokes(orig, dx, dy) {
+    return orig.map(function (s) {
+      const o = JSON.parse(JSON.stringify(s));
+      if (o.k === 'line') o.pts = o.pts.map(function (p) { return [round1(p[0] + dx), round1(p[1] + dy)]; });
+      else { o.x = round1(o.x + dx); o.y = round1(o.y + dy); }
+      return o;
+    });
+  }
+  // [FN:scaleStrokes]
+  function scaleStrokes(orig, anchor, s) {
+    return orig.map(function (s0) {
+      const o = JSON.parse(JSON.stringify(s0));
+      if (o.k === 'line') {
+        o.pts = o.pts.map(function (p) {
+          return [round1(anchor.x + (p[0] - anchor.x) * s), round1(anchor.y + (p[1] - anchor.y) * s)];
+        });
+      } else if (o.k === 'rect') {
+        const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
+        const nx = anchor.x + (cx - anchor.x) * s, ny = anchor.y + (cy - anchor.y) * s;
+        o.w = round1(o.w * s); o.h = round1(o.h * s);
+        if (Math.abs(o.w) < 1) o.w = o.w < 0 ? -1 : 1;
+        if (Math.abs(o.h) < 1) o.h = o.h < 0 ? -1 : 1;
+        o.x = round1(nx - o.w / 2); o.y = round1(ny - o.h / 2);
+      } else if (o.k === 'text') {
+        o.x = round1(anchor.x + (o.x - anchor.x) * s);
+        o.y = round1(anchor.y + (o.y - anchor.y) * s);
+        o.fs = round1(clamp((o.fs || TEXT_SIZE) * s, MIN_FS, MAX_FS));
+      }
+      return o;
+    });
+  }
+  // [FN:rotateStrokes]
+  function rotateStrokes(orig, center, delta) {
+    if (!delta) return JSON.parse(JSON.stringify(orig));
+    return orig.map(function (s0) {
+      const o = JSON.parse(JSON.stringify(s0));
+      if (o.k === 'line') {
+        o.pts = o.pts.map(function (p) {
+          const q = rotatePt(p[0], p[1], center.x, center.y, delta);
+          return [round1(q[0]), round1(q[1])];
+        });
+      } else if (o.k === 'rect') {
+        const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
+        const q = rotatePt(cx, cy, center.x, center.y, delta);
+        o.x = round1(q[0] - o.w / 2);
+        o.y = round1(q[1] - o.h / 2);
+        o.rot = normRot((o.rot || 0) + delta);
+        if (Math.abs(o.rot) < 0.0001) delete o.rot;
+      } else if (o.k === 'text') {
+        const q = rotatePt(o.x, o.y, center.x, center.y, delta);
+        o.x = round1(q[0]);
+        o.y = round1(q[1]);
+        o.rot = normRot((o.rot || 0) + delta);
+        if (Math.abs(o.rot) < 0.0001) delete o.rot;
+      }
+      return o;
+    });
+  }
+  // [FN:startLayerXf]
+  function startLayerXf(mode, lay, f, world, corner) {
+    const b = f.world;
+    const center = { x: (b.x1 + b.x2) / 2, y: (b.y1 + b.y2) / 2 };
+    layerXf = {
+      mode: mode, layerId: lay.id, snap: serialize(state),
+      orig: JSON.parse(JSON.stringify(lay.strokes)),
+      start: { x: world[0], y: world[1] },
+      center: center,
+      anchor: corner ? { x: corner.ax, y: corner.ay } : null,
+      corner: corner ? { x: corner.cx, y: corner.cy } : null,
+      startAngle: Math.atan2(world[1] - center.y, world[0] - center.x),
+      moved: false
+    };
+    gesture = 'layerxf';
+    requestDraw();
+  }
+  // [FN:applyLayerXf]
+  function applyLayerXf(xf, p) {
+    const lay = layerById(xf.layerId);
+    if (!lay) return false;
+    const world = s2w(p.x, p.y);
+    const sp = w2s(xf.start.x, xf.start.y);
+    if (!xf.moved && Math.hypot(p.x - sp[0], p.y - sp[1]) < 4) return true;
+    xf.moved = true;
+    if (xf.mode === 'move') {
+      lay.strokes = moveStrokes(xf.orig, world[0] - xf.start.x, world[1] - xf.start.y);
+    } else if (xf.mode === 'resize') {
+      const d0x = xf.corner.x - xf.anchor.x, d0y = xf.corner.y - xf.anchor.y;
+      const len2 = d0x * d0x + d0y * d0y;
+      if (len2 < 1e-9) return true;
+      const dx = world[0] - xf.anchor.x, dy = world[1] - xf.anchor.y;
+      let s = (dx * d0x + dy * d0y) / len2;
+      s = clamp(s, minLayerScale(xf.orig), 50);
+      lay.strokes = scaleStrokes(xf.orig, xf.anchor, s);
+    } else {
+      const ang = Math.atan2(world[1] - xf.center.y, world[0] - xf.center.x);
+      lay.strokes = rotateStrokes(xf.orig, xf.center, ang - xf.startAngle);
+    }
+    return true;
+  }
+  // [FN:cancelLayerXf]
+  function cancelLayerXf() {
+    if (!layerXf) return;
+    const lay = layerById(layerXf.layerId);
+    if (lay) lay.strokes = JSON.parse(JSON.stringify(layerXf.orig));
+    layerXf = null;
+  }
   /* baixa um JSON com tudo o que está desenhado no mapa */
   // [FN:saveScene]
   function saveScene() {
@@ -2120,13 +2832,14 @@
       });
       const payload = {
         tipo: 'mapa-cena',
-        versao: 1,
+        versao: 2,
         salvoEm: new Date().toISOString(),
         grade: { quadrado: GRID, metrosPorQuadrado: 1 },
         pjs: pjs,
         tokens: state.tokens,
         npcs: state.npcs,
-        strokes: state.strokes
+        layers: state.layers,
+        fog: state.fog
       };
       const d = new Date();
       const pad = function (n) { return String(n).padStart(2, '0'); };
@@ -2150,10 +2863,10 @@
   function parseScenePayload(txt) {
     let o;
     try { o = JSON.parse(txt); } catch (e) { o = null; }
-    if (!o || typeof o !== 'object' || (!Array.isArray(o.strokes) && !Array.isArray(o.npcs) && !o.tokens && !Array.isArray(o.pjs))) return null;
+    if (!o || typeof o !== 'object' || (!Array.isArray(o.layers) && !Array.isArray(o.strokes) && !Array.isArray(o.fog) && !Array.isArray(o.npcs) && !o.tokens && !Array.isArray(o.pjs))) return null;
     const known = {};
     players().forEach(function (p) { known[p.id] = true; });
-    const incoming = { tokens: {}, npcs: [], strokes: [] };
+    const incoming = { tokens: {}, npcs: [], layers: [], fog: [] };
     if (o.tokens && typeof o.tokens === 'object') {
       Object.keys(o.tokens).forEach(function (id) {
         const t = o.tokens[id];
@@ -2168,34 +2881,47 @@
       });
     }
     if (Array.isArray(o.npcs)) incoming.npcs = o.npcs;
+    if (Array.isArray(o.layers)) incoming.layers = o.layers;
     if (Array.isArray(o.strokes)) incoming.strokes = o.strokes;
+    if (Array.isArray(o.fog)) incoming.fog = o.fog;
     const clean = cleanState(incoming);
     if (serialize(clean).length > MAX_CHARS) return null;
-    return clean;
+    const hasLayers = Array.isArray(o.layers) && o.layers.some(function (l) {
+      return l && typeof l === 'object' && Array.isArray(l.strokes);
+    });
+    return { clean: clean, hasLayers: hasLayers };
   }
-  /* lê o arquivo e pergunta: adicionar à cena atual ou substituir */
+  /* nome da camada nova ao importar uma cena antiga (sem camadas) */
+  // [FN:sceneLayerName]
+  function sceneLayerName(fname) {
+    let n = String(fname || '').split(/[\\/]/).pop();
+    n = n.replace(/\.json$/i, '').trim().slice(0, 40);
+    return n || 'Cena importada';
+  }
+  /* lê o arquivo e pergunta: adicionar em camada nova ou substituir tudo */
   // [FN:importSceneText]
   function importSceneText(txt, name) {
     if (!isMaster()) return;
-    const clean = parseScenePayload(txt);
-    if (!clean) {
+    const parsed = parseScenePayload(txt);
+    if (!parsed) {
       try { toast('Arquivo de cena inválido.', 'warn'); } catch (e) {}
       return;
     }
-    pendingImport = { clean: clean, name: name || '' };
+    pendingImport = { clean: parsed.clean, hasLayers: parsed.hasLayers, name: name || '' };
     const nameEl = document.getElementById('mapImportName');
     if (nameEl) nameEl.textContent = name || 'cena.json';
     const modal = document.getElementById('mapImportModal');
     if (modal && typeof openModal === 'function') openModal(modal);
   }
-  /* aplica a cena importada: 'add' mescla com o mapa atual; 'replace' troca tudo */
+  /* aplica a cena importada: 'add' cria camada(s) nova(s) e junta tokens/NPCs/fog; 'replace' troca tudo */
   // [FN:applyImportScene]
   function applyImportScene(mode) {
     if (!isMaster() || !pendingImport || !pendingImport.clean) return;
     const inc = pendingImport.clean;
     let next = inc;
+    let nextActive = null;
     if (mode === 'add') {
-      const merged = { tokens: {}, npcs: [], strokes: [] };
+      const merged = { tokens: {}, npcs: [], layers: [], fog: [] };
       Object.keys(state.tokens).forEach(function (id) { merged.tokens[id] = { x: state.tokens[id].x, y: state.tokens[id].y }; });
       Object.keys(inc.tokens).forEach(function (id) { merged.tokens[id] = { x: inc.tokens[id].x, y: inc.tokens[id].y }; });
       state.npcs.forEach(function (n) { merged.npcs.push(JSON.parse(JSON.stringify(n))); });
@@ -2211,7 +2937,30 @@
         used[cp.id] = true;
         merged.npcs.push(cp);
       });
-      merged.strokes = state.strokes.concat(inc.strokes.map(function (s) { return JSON.parse(JSON.stringify(s)); }));
+      /* tokens/NPCs/fog ficam fora das camadas; desenhos importados sempre vão para camada(s) nova(s) */
+      state.layers.forEach(function (l) {
+        merged.layers.push({ id: l.id, name: l.name, visible: l.visible !== false, strokes: l.strokes.map(function (s) { return JSON.parse(JSON.stringify(s)); }) });
+      });
+      state.fog.forEach(function (f) { merged.fog.push(JSON.parse(JSON.stringify(f))); });
+      inc.fog.forEach(function (f) { merged.fog.push(JSON.parse(JSON.stringify(f))); });
+      const imported = inc.layers.filter(function (l) { return l && l.strokes && l.strokes.length; });
+      if (imported.length) {
+        if (merged.layers.length + imported.length > MAX_LAYERS) {
+          try { toast('Limite de camadas atingido — não dá para adicionar essa cena.', 'warn'); } catch (e) {}
+          return;
+        }
+        const legacyName = sceneLayerName(pendingImport.name);
+        imported.forEach(function (l) {
+          const nl = {
+            id: newLayerId(),
+            name: pendingImport.hasLayers ? l.name : legacyName,
+            visible: pendingImport.hasLayers ? l.visible !== false : true,
+            strokes: l.strokes.map(function (s) { return JSON.parse(JSON.stringify(s)); })
+          };
+          merged.layers.push(nl);
+          nextActive = nl.id;
+        });
+      }
       if (!fitsLimit(merged)) {
         try { toast('Limite do mapa atingido — não dá para adicionar essa cena.', 'warn'); } catch (e) {}
         return;
@@ -2220,13 +2969,17 @@
     }
     pushUndo(serialize(state));
     state = cleanState(next);
+    if (mode === 'add' && nextActive && layerById(nextActive)) activeLayerId = nextActive;
+    else if (mode === 'replace' || !layerById(activeLayerId)) activeLayerId = state.layers[state.layers.length - 1].id;
+    if (layerXf) cancelLayerXf();
     draft = null; lineDraft = null; rectDraft = null; tokenDrag = null; eraser = null; ruler = null;
     selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
     renderNpcList(); renderNpcExisting();
+    syncLayersUI();
     updateHistoryUI();
     draw();
     saveMap();
-    try { toast(mode === 'add' ? 'Cena adicionada.' : 'Cena importada.', ''); } catch (e) {}
+    try { toast(mode === 'add' ? 'Cena adicionada em camada nova.' : 'Cena importada.', ''); } catch (e) {}
   }
   // [FN:closeImportModal]
   function closeImportModal() {
@@ -2442,7 +3195,7 @@
         while (state.npcs.some(function (x) { return x.id === id; }));
       }
       const pos = findFreeSpot();
-      const cand = { tokens: state.tokens, npcs: state.npcs.concat([{ id: id, name: name, text: text, color: color, size: size, x: round1(pos.x), y: round1(pos.y) }]), strokes: state.strokes };
+      const cand = { tokens: state.tokens, npcs: state.npcs.concat([{ id: id, name: name, text: text, color: color, size: size, x: round1(pos.x), y: round1(pos.y) }]), layers: state.layers, fog: state.fog };
       if (!fitsLimit(cand)) {
         try { toast('Limite do mapa atingido.', 'warn'); } catch (e) {}
         return;
@@ -2520,6 +3273,10 @@
   // [FN:cancelGesture]
   function cancelGesture() {
     if (localLaser) laserEnd();
+    if (gesture === 'layerxf' && layerXf) {
+      cancelLayerXf();
+      draw();
+    }
     if (gesture === 'selmove' && selDrag) {
       restoreSelDrag(selDrag);
       draw();
@@ -2639,7 +3396,8 @@
           start: { x: w[0], y: w[1] }, snap: serialize(state), moved: false
         };
         selection.forEach(function (i) {
-          if (state.strokes[i]) selDrag.origs[i] = JSON.parse(JSON.stringify(state.strokes[i]));
+          const curStroke = activeLayer().strokes[i];
+          if (curStroke) selDrag.origs[i] = JSON.parse(JSON.stringify(curStroke));
         });
         selTokens.forEach(function (t) {
           if (t.kind === 'pj') {
@@ -2656,6 +3414,29 @@
         gesture = 'selmove';
         requestDraw();
         return;
+      }
+      /* camada ativa: moldura com alças (girar, redimensionar, mover) quando nada está selecionado */
+      if (!hasSelection()) {
+        const f = layerFrameScreen();
+        if (f) {
+          const lay = activeLayer();
+          const world = s2w(p.x, p.y);
+          if (Math.hypot(p.x - f.rot.x, p.y - f.rot.y) <= 18) {
+            startLayerXf('rotate', lay, f, world, null);
+            return;
+          }
+          for (let i = 0; i < f.corners.length; i++) {
+            const c = f.corners[i];
+            if (Math.hypot(p.x - c.x, p.y - c.y) <= 18) {
+              startLayerXf('resize', lay, f, world, c);
+              return;
+            }
+          }
+          if (p.x >= f.x && p.x <= f.x + f.w && p.y >= f.y && p.y <= f.y + f.h) {
+            startLayerXf('move', lay, f, world, null);
+            return;
+          }
+        }
       }
       lassoDraft = { pts: [[p.x, p.y]], start: { x: p.x, y: p.y }, moved: false };
       gesture = 'lasso';
@@ -2708,6 +3489,10 @@
       if (!isMaster() && followMode) return;
       if (gesture !== 'pinch') { cancelGesture(); startPinch(); }
       updatePinch();
+      return;
+    }
+    if (gesture === 'layerxf' && layerXf) {
+      if (applyLayerXf(layerXf, p)) requestDraw();
       return;
     }
     if (gesture === 'lasso' && lassoDraft) {
@@ -2811,13 +3596,37 @@
     }
     if (pointers.size > 0) return;
     if (gesture === 'laser') { gesture = null; requestDraw(); return; }
+    if (gesture === 'layerxf' && layerXf) {
+      const xf = layerXf;
+      layerXf = null; gesture = null;
+      if (!xf.moved) {
+        /* toque simples dentro da moldura seleciona o token ou o traço sob o dedo */
+        const th = hitToken(p.x, p.y);
+        if (th) {
+          const ref = th.kind === 'pj' ? { kind: 'pj', id: th.id }
+            : { kind: 'npc', id: state.npcs[th.index] && state.npcs[th.index].id };
+          addToSelection([], [ref]);
+        } else {
+          const idx = hitStrokeAt(p.x, p.y);
+          if (idx >= 0) addToSelection([idx], []);
+          else { updateSelectionUI(); requestDraw(); }
+        }
+        return;
+      }
+      if (xf.snap !== serialize(state)) {
+        pushUndo(xf.snap);
+        saveMap();
+      }
+      draw(); updateSelectionUI();
+      return;
+    }
     if (gesture === 'lasso') {
       const ld = lassoDraft;
       lassoDraft = null; gesture = null;
       if (ld) {
         if (ld.moved && ld.pts.length >= 3) {
           const found = [];
-          state.strokes.forEach(function (s, i) { if (strokeInLasso(s, ld.pts)) found.push(i); });
+          activeStrokes().forEach(function (s, i) { if (strokeInLasso(s, ld.pts)) found.push(i); });
           const foundTokens = allTokens().filter(function (t) { return tokenInLasso(t, ld.pts); })
             .map(function (t) { return { kind: t.kind, id: t.id }; });
           addToSelection(found, foundTokens);
@@ -2978,13 +3787,15 @@
   // [FN:deleteSelectedStrokes]
   function deleteSelectedStrokes() {
     if (!isMaster() || !selection.length) return false;
+    const lay = activeLayer();
+    if (lay.visible === false) return false;
     const snap = serialize(state);
     const drop = {};
     selection.forEach(function (i) { drop[i] = true; });
-    const out = state.strokes.filter(function (s, i) { return !drop[i]; });
-    if (out.length === state.strokes.length) return false;
-    state.strokes = out;
-    selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    const out = lay.strokes.filter(function (s, i) { return !drop[i]; });
+    if (out.length === lay.strokes.length) return false;
+    lay.strokes = out;
+    selection = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null; layerXf = null;
     pushUndo(snap);
     draw(); updateSelectionUI();
     saveMap();
@@ -3014,6 +3825,8 @@
     if (e.key === 'Escape') {
       const menu = document.getElementById('mapMenu');
       if (menu && !menu.hidden) { closeMapMenu(); e.preventDefault(); return; }
+      const tpop = document.getElementById('mapToolPop');
+      if (tpop && !tpop.hidden) { closeToolPop(); e.preventDefault(); return; }
       if (hasSelection()) { clearSelectionState(true); e.preventDefault(); return; }
       if (gesture || lassoDraft || draft || lineDraft || rectDraft || ruler) { cancelGesture(); updateToolUI(); requestDraw(); e.preventDefault(); }
       return;
@@ -3091,6 +3904,8 @@
       bar.addEventListener('click', function (e) {
         if (e.target.closest && e.target.closest('#mapMoreBtn')) { toggleMapMenu(); return; }
         if (e.target.closest && e.target.closest('#mapColorBtn')) { toggleColorPop(); return; }
+        if (e.target.closest && e.target.closest('#mapToolBtn')) { toggleToolPop(); return; }
+        if (e.target.closest && e.target.closest('#mapLayersBtn')) { openLayersModal(); return; }
         const pjBtn = e.target.closest && e.target.closest('[data-pj-center]');
         if (pjBtn) { centerOnPlayer(pjBtn.dataset.pjCenter); return; }
         closeMapMenu();
@@ -3148,10 +3963,36 @@
       const cw = document.getElementById('mapColorWrap');
       const pop = document.getElementById('mapColorPop');
       if (pop && !pop.hidden && cw && !cw.contains(e.target)) closeColorPop();
+      const tw = document.getElementById('mapToolWrap');
+      const tpop = document.getElementById('mapToolPop');
+      if (tpop && !tpop.hidden && tw && !tw.contains(e.target)) closeToolPop();
       const menu = document.getElementById('mapMenu');
       if (!menu || menu.hidden) return;
       if (e.target.closest && e.target.closest('.map-more-wrap')) return;
       closeMapMenu();
+    });
+    /* painel de camadas (lista, olho, renomear, ordem e lixeira) */
+    const layersBtnAdd = document.getElementById('mapLayerAdd');
+    if (layersBtnAdd) layersBtnAdd.addEventListener('click', function () { addLayer(); });
+    const layersClose = document.getElementById('mapLayersClose');
+    if (layersClose) layersClose.addEventListener('click', closeLayersModal);
+    const layersModal = document.getElementById('mapLayersModal');
+    if (layersModal) layersModal.addEventListener('click', function (e) { if (e.target === layersModal) closeLayersModal(); });
+    const layersList = document.getElementById('mapLayersList');
+    if (layersList) layersList.addEventListener('click', function (e) {
+      if (!isMaster()) return;
+      const actEl = e.target.closest && e.target.closest('[data-layer-action]');
+      if (!actEl) return;
+      const row = actEl.closest && actEl.closest('[data-layer-id]');
+      if (!row) return;
+      const id = row.dataset.layerId;
+      const act = actEl.dataset.layerAction;
+      if (act === 'select') setActiveLayer(id);
+      else if (act === 'eye') toggleLayerVisible(id);
+      else if (act === 'rename') renameLayer(id);
+      else if (act === 'up') moveLayer(id, 1);
+      else if (act === 'down') moveLayer(id, -1);
+      else if (act === 'del') deleteLayer(id);
     });
     const selMoveBtn = document.getElementById('mapSelMove');
     if (selMoveBtn) selMoveBtn.addEventListener('click', function (e) {
@@ -3181,6 +4022,7 @@
       try { new ResizeObserver(function () { if (visible) resizeCanvas(); }).observe(stage); } catch (e) {}
     }
     updateHistoryUI();
+    syncLayersUI();
   }
   // [FN:enter]
   function enter() {
@@ -3209,14 +4051,14 @@
     stopFollowAnim();
     visible = false;
     spaceHeld = false;
-    closeMapMenu();
+    closeMapMenu(); closeColorPop(); closeToolPop(); closeLayersModal();
     document.body.classList.remove('map-open');
     cancelGesture();
     pointers.clear();
     stopPoll();
     stopViewStream();
     stopLaserStream();
-    selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null;
+    selection = []; selTokens = []; selUndo = []; moveArmed = false; lassoDraft = null; selDrag = null; layerXf = null;
     updateHistoryUI();
     updateSelTools();
   }

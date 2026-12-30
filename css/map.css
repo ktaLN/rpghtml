@@ -4,8 +4,27 @@
 /* ---------- Mapa compartilhado (grade infinita + tokens + desenho) ---------- */
 .map-bar{display:flex;flex-direction:column;gap:6px;margin:0 0 10px}
 .map-row{display:flex;align-items:center;gap:4px;min-width:0}
-.map-row-tools{display:flex;gap:4px;flex:1 1 auto;min-width:0}
-.map-row-tools .map-btn{flex:1 1 0;width:auto;min-width:0;max-width:38px}
+/* [UI:MAP-BAR-IBIS] barra principal no estilo ibis Paint X: ferramenta atual, cor, desfazer, refazer, camadas e menu */
+.map-row-main{gap:5px}
+.map-row-main > *{flex:0 0 auto;min-width:0;display:flex}
+.map-row-main .map-more-wrap{margin-left:auto}
+.map-tool-wrap{position:relative}
+.map-tool-btn{gap:1px;position:relative}
+.map-tool-ico{display:inline-grid;place-items:center}
+.map-tool-caret{position:absolute;right:3px;bottom:1px;font:700 9px/1 var(--f-body);pointer-events:none}
+.map-tool-pop{position:absolute;left:0;top:calc(100% + 6px);width:250px;max-width:calc(100vw - 28px);background:#fff;border:2px solid var(--ink);box-shadow:4px 4px 0 var(--ink);z-index:16;padding:6px}
+.map-tool-pop[hidden]{display:none!important}
+.map-tool-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.map-tool-item{display:flex;align-items:center;gap:6px;min-width:0;padding:7px 6px;border:2px solid var(--ink);background:#fff;color:var(--ink);font:700 10px var(--f-body);letter-spacing:.3px;text-align:left;cursor:pointer}
+.map-tool-item[hidden]{display:none!important}
+.map-tool-item svg{flex:0 0 16px;width:16px;height:16px;display:block}
+.map-tool-item span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.map-tool-item:hover{background:#f1f1f1}
+.map-tool-item.on{background:var(--ink);color:#fff}
+.map-tool-item:focus-visible{outline:2px dashed var(--ink);outline-offset:2px}
+.map-layers-btn{position:relative}
+.map-layers-count{position:absolute;right:1px;bottom:0;min-width:13px;height:13px;padding:0 2px;display:grid;place-items:center;background:var(--ink);color:#fff;border:1px solid #fff;font:800 8px/1 var(--f-body);pointer-events:none}
+.map-btn.on .map-layers-count,.map-btn[aria-pressed="true"] .map-layers-count{background:#fff;color:var(--ink);border-color:var(--ink)}
 .map-history{display:flex;align-items:center;gap:4px}
 .map-sep{width:2px;height:24px;background:#d0d0d0;margin:0 3px;flex:0 0 auto}
 .map-btn{flex:0 0 auto;width:38px;height:38px;padding:0;display:inline-grid;place-items:center;border:2px solid var(--ink);background:#fff;color:var(--ink);box-shadow:2px 2px 0 var(--ink);cursor:pointer}
@@ -60,6 +79,30 @@
 .map-fill-check{display:inline-grid;place-items:center;width:16px;height:16px;border:2px solid currentColor;font:800 11px/1 var(--f-body);visibility:hidden}
 .map-fill-toggle.on{background:var(--ink);color:#fff}
 .map-fill-toggle.on .map-fill-check{visibility:visible}
+/* [UI:MAP-LAYERS] painel de camadas (lista estilo ibis Paint X) */
+.map-layers-body{display:flex;flex-direction:column;gap:10px}
+.map-layers-top{display:flex;align-items:center;gap:8px}
+.map-layer-add{flex:0 0 auto}
+.map-layers-info{font:700 9px var(--f-body);letter-spacing:.6px;text-transform:uppercase;color:var(--muted);margin-left:auto}
+.map-layers-list{display:flex;flex-direction:column;gap:6px;max-height:min(54vh,380px);overflow:auto}
+.map-layer-row{display:flex;align-items:center;gap:3px;padding:4px;border:2px solid #d0d0d0;background:#fff}
+.map-layer-row.on{border-color:var(--ink);box-shadow:2px 2px 0 var(--ink)}
+.map-layer-row.off .map-layer-thumb{opacity:.35}
+.map-layer-row.off .map-layer-name{color:var(--muted);text-decoration:line-through}
+.map-layer-btn{flex:0 0 auto;width:28px;height:28px;padding:0;display:grid;place-items:center;border:1.5px solid var(--ink);background:#fff;color:var(--ink);cursor:pointer}
+.map-layer-btn svg{width:14px;height:14px;display:block}
+.map-layer-btn:hover{background:var(--ink);color:#fff}
+.map-layer-btn.off{background:#ececec}
+.map-layer-btn.danger{color:#b3261e;border-color:#b3261e}
+.map-layer-btn.danger:hover{background:#b3261e;color:#fff}
+.map-layer-btn.map-layer-off{opacity:.28;cursor:default}
+.map-layer-btn.map-layer-off:hover{background:#fff;color:var(--ink)}
+.map-layer-btn.map-layer-off.danger:hover{background:#fff;color:#b3261e}
+.map-layer-btn:focus-visible{outline:2px dashed var(--ink);outline-offset:2px}
+.map-layer-thumb{flex:0 0 40px;width:40px;height:40px;display:block;border:1.5px solid var(--ink);background:#fff}
+.map-layer-name{flex:1 1 auto;min-width:0;padding:6px 5px;border:0;background:transparent;color:var(--ink);font:700 12px var(--f-body);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.map-layer-name:hover{text-decoration:underline}
+.map-layer-row.on .map-layer-name{font-weight:800}
 /* [UI:MAP-IMPORT] popup de adicionar ou substituir cena importada */
 .map-import-body{display:flex;flex-direction:column;gap:10px}
 .map-import-name{margin:0;font:800 13px var(--f-body);color:var(--ink);overflow-wrap:anywhere}
@@ -100,12 +143,14 @@ body.notes-open .notes-area{min-height:0;overflow:auto;resize:none}
 @media screen and (max-width:640px){
   .map-bar{gap:6px;margin-bottom:9px}
   .map-row{gap:3px}
-  .map-row-tools{gap:2px}
+  .map-row-main{gap:4px}
   .map-btn{width:32px;height:32px}
-  .map-row-tools .map-btn{max-width:32px}
   .map-btn svg{width:16px;height:16px}
   .map-thick{height:32px}
   .map-thick-btn{width:30px}
+  .map-layer-btn{width:26px;height:26px}
+  .map-layer-thumb{flex-basis:36px;width:36px;height:36px}
+  .map-layer-name{font-size:11px;padding:5px 4px}
   .map-sep{height:22px;margin:0 2px}
   .map-more-btn{font-size:16px}
   .map-pop{width:224px}
