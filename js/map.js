@@ -2046,6 +2046,7 @@
   // [FN:canUseTool]
   function canUseTool(t) {
     if (t === 'move' || t === 'ruler') return true;
+    if (t === 'pointer') return !isMaster();
     if (!isMaster()) return false;
     return ['draw', 'line', 'rect', 'text', 'erase', 'select', 'fog', 'unfog'].indexOf(t) >= 0;
   }
@@ -2055,6 +2056,7 @@
     const bar = document.getElementById('mapBar');
     if (!bar) return;
     Array.prototype.forEach.call(bar.querySelectorAll('[data-map-master]'), function (b) { b.hidden = !m; });
+    Array.prototype.forEach.call(bar.querySelectorAll('[data-map-player]'), function (b) { b.hidden = m; });
     if (!canUseTool(tool)) { tool = 'move'; eraser = null; }
     Array.prototype.forEach.call(bar.querySelectorAll('[data-map-tool]'), function (b) {
       const on = b.dataset.mapTool === tool;
@@ -2074,7 +2076,7 @@
     updateHistoryUI();
     if (canvas) {
       canvas.style.cursor = spaceHeld ? 'grab'
-        : (!m && followMode) ? 'default'
+        : (!m && followMode && tool !== 'pointer') ? 'default'
         : tool === 'move' ? 'grab'
         : tool === 'erase' ? 'cell'
         : tool === 'select' ? (moveArmed ? 'move' : 'crosshair')
@@ -2569,7 +2571,6 @@
     try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
     pointers.set(e.pointerId, p);
     e.preventDefault();
-    if (pointers.size === 1 && !isMaster()) laserStart(p, e.pointerId);
     if (pointers.size === 2) {
       laserEnd();
       if (!isMaster() && followMode) return;
@@ -2580,6 +2581,14 @@
     if (pointers.size > 2) return;
     const m = isMaster();
     const activeTool = spaceHeld ? 'move' : (canUseTool(tool) ? tool : 'move');
+    if (activeTool === 'pointer') {
+      if (!m) {
+        laserStart(p, e.pointerId);
+        gesture = 'laser';
+      }
+      requestDraw();
+      return;
+    }
     if (activeTool === 'ruler') {
       const w = s2w(p.x, p.y);
       ruler = { a: { x: w[0], y: w[1] }, b: { x: w[0], y: w[1] } };
@@ -2801,6 +2810,7 @@
       return;
     }
     if (pointers.size > 0) return;
+    if (gesture === 'laser') { gesture = null; requestDraw(); return; }
     if (gesture === 'lasso') {
       const ld = lassoDraft;
       lassoDraft = null; gesture = null;
@@ -3015,7 +3025,7 @@
     if (e.key === '+' || e.key === '=') { e.preventDefault(); if (isMaster() || !followMode) zoomAtCenter(1.25); return; }
     if (e.key === '-' || e.key === '_') { e.preventDefault(); if (isMaster() || !followMode) zoomAtCenter(0.8); return; }
     if (e.key === '0') { e.preventDefault(); if (isMaster() || !followMode) zoomAtCenter(1 / cam.z); return; }
-    const tools = { v: 'select', b: 'draw', l: 'line', r: 'rect', t: 'text', e: 'erase', o: 'fog', u: 'unfog', i: 'ruler' };
+    const tools = { v: 'select', b: 'draw', l: 'line', r: 'rect', t: 'text', e: 'erase', o: 'fog', u: 'unfog', i: 'ruler', p: 'pointer' };
     const toolKey = tools[String(e.key || '').toLowerCase()];
     if (toolKey) {
       if (canUseTool(toolKey)) { setTool(toolKey); e.preventDefault(); }

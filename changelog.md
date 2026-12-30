@@ -12,3 +12,4 @@
 - 2026-12-28: Modo Sincronizar câmera: mestre publica a câmera em /public/mapView e os players seguem (arrastar/zoom bloqueados enquanto seguem).
 - 2026-12-28: Câmera sincronizada fluida (EventSource + interpolação, publicação ~20 Hz) e ferramenta Desfog (retângulo que revela o fog) no lugar de apagar tudo.
 - 2026-12-29: Tokens em escala de mundo (~0,8 m), centralizar por PJ no menu ⋯, seletor de cor com presets + 15ª peça (quadrado saturação/brilho + barra de matiz) nos modais de cor do nome, de NPC e do traço, tamanho de NPC em metros, cor do traço e preenchimento do retângulo, importar cena com Adicionar/Substituir, câmera sincronizada a ~30 Hz com atraso/interpolação e ponteiro laser dos players.
+- 2026-12-29: Mapa: botão Ponteiro (laser) com ícone de dedo apontando, separado de Mover e Régua para os players; Mover arrasta a câmera (e o próprio token) sem disparar laser junto.

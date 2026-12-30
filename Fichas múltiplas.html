@@ -7,16 +7,16 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="dice/style.css?v=48">
+<link rel="stylesheet" href="dice/style.css?v=50">
 <!-- [SEC:CSS] CSS dividido por área; a ordem abaixo preserva a cascata original -->
-<link rel="stylesheet" href="css/base.css?v=48">
-<link rel="stylesheet" href="css/sheet.css?v=48">
-<link rel="stylesheet" href="css/inventory.css?v=48">
-<link rel="stylesheet" href="css/overlays.css?v=48">
-<link rel="stylesheet" href="css/responsive.css?v=48">
-<link rel="stylesheet" href="css/map.css?v=48">
-<link rel="stylesheet" href="css/print.css?v=48">
-<link rel="stylesheet" href="css/gate.css?v=48">
+<link rel="stylesheet" href="css/base.css?v=50">
+<link rel="stylesheet" href="css/sheet.css?v=50">
+<link rel="stylesheet" href="css/inventory.css?v=50">
+<link rel="stylesheet" href="css/overlays.css?v=50">
+<link rel="stylesheet" href="css/responsive.css?v=50">
+<link rel="stylesheet" href="css/map.css?v=50">
+<link rel="stylesheet" href="css/print.css?v=50">
+<link rel="stylesheet" href="css/gate.css?v=50">
 </head>
 <body class="gated">
 
@@ -385,6 +385,7 @@
           <!-- [BAR:TOOLS] faixa 1 — ferramentas (ativa fica preta) -->
           <div class="map-row map-row-tools" role="group" aria-label="Ferramentas">
             <button class="map-btn map-tool on" type="button" data-map-tool="move" aria-pressed="true" title="Mover (Espaço)" aria-label="Mover"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M2 12h20"></path><path d="M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"></path></svg></button>
+            <button class="map-btn map-tool" type="button" data-map-tool="pointer" data-map-player aria-pressed="false" title="Ponteiro laser (P)" aria-label="Ponteiro laser" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13v-8.5a1.5 1.5 0 0 1 3 0v7.5"></path><path d="M11 11.5v-2a1.5 1.5 0 1 1 3 0v2.5"></path><path d="M14 10.5a1.5 1.5 0 0 1 3 0v1.5"></path><path d="M17 11.5a1.5 1.5 0 0 1 3 0v4.5a6 6 0 0 1 -6 6h-2h.208a6 6 0 0 1 -5.012 -2.7a69.74 69.74 0 0 1 -.196 -.3c-.312 -.479 -1.407 -2.388 -3.286 -5.728a1.5 1.5 0 0 1 .536 -2.022a1.867 1.867 0 0 1 2.28 .28l1.47 1.47"></path></svg></button>
             <button class="map-btn map-tool" type="button" data-map-tool="select" data-map-master aria-pressed="false" title="Selecionar e mover objeto (V)" aria-label="Selecionar" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l14 8-6.5 1.6L9 19z"></path></svg></button>
             <button class="map-btn map-tool" type="button" data-map-tool="draw" data-map-master aria-pressed="false" title="Desenhar (B)" aria-label="Desenhar" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17v3z"></path><path d="M14.5 7.5l2 2"></path></svg></button>
             <button class="map-btn map-tool" type="button" data-map-tool="line" data-map-master aria-pressed="false" title="Linha reta (L)" aria-label="Linha reta" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19L19 5"></path><circle cx="5" cy="19" r="1.8" fill="currentColor" stroke="none"></circle><circle cx="19" cy="5" r="1.8" fill="currentColor" stroke="none"></circle></svg></button>
@@ -596,20 +597,20 @@
 <input type="file" id="filePhoto" accept="image/*" hidden>
 
 <!-- [SEC:SCRIPTS] JS dividido por área (js/fichas.js virou módulos); carregar nesta ordem -->
-<script src="dice/css-dice-roller.js?v=48"></script>
-<script src="js/colorwheel.js?v=48"></script>
-<script src="js/map.js?v=48"></script>
-<script src="js/core.js?v=48"></script>
-<script src="js/sheet.js?v=48"></script>
-<script src="js/stunts.js?v=48"></script>
-<script src="js/inventory.js?v=48"></script>
-<script src="js/view.js?v=48"></script>
-<script src="js/ui.js?v=48"></script>
-<script src="js/rolls.js?v=48"></script>
-<script src="js/data.js?v=48"></script>
-<script src="js/wire.js?v=48"></script>
-<script src="js/cloud.js?v=48"></script>
-<script src="js/gate.js?v=48"></script>
-<script src="js/init.js?v=48"></script>
+<script src="dice/css-dice-roller.js?v=50"></script>
+<script src="js/colorwheel.js?v=50"></script>
+<script src="js/map.js?v=50"></script>
+<script src="js/core.js?v=50"></script>
+<script src="js/sheet.js?v=50"></script>
+<script src="js/stunts.js?v=50"></script>
+<script src="js/inventory.js?v=50"></script>
+<script src="js/view.js?v=50"></script>
+<script src="js/ui.js?v=50"></script>
+<script src="js/rolls.js?v=50"></script>
+<script src="js/data.js?v=50"></script>
+<script src="js/wire.js?v=50"></script>
+<script src="js/cloud.js?v=50"></script>
+<script src="js/gate.js?v=50"></script>
+<script src="js/init.js?v=50"></script>
 </body>
 </html>
